@@ -180,6 +180,8 @@ export const templates = {
     reference: string;
     competition: string;
     submittedAt: string;
+    /** Which Perspectives collection it is considered for, as a sentence (see considerationNote). */
+    consideration?: string | null;
     link: string;
   }) => ({
     subject: `Submission received: ${o.reference}`,
@@ -193,6 +195,7 @@ export const templates = {
           ['Story', o.title],
           ['Programme', o.competition],
           ['Received', o.submittedAt],
+          ...(o.consideration ? ([['Collection', o.consideration]] as [string, string][]) : []),
         ]) +
         p('You can follow the status of your submission at any time from your dashboard.') +
         button('View my submission', o.link),
@@ -218,17 +221,35 @@ export const templates = {
     ),
   }),
 
-  deadlineReminder: (o: { name: string; competition: string; closesAt: string; link: string }) => ({
-    subject: `${o.competition} closes ${o.closesAt}`,
-    html: layout(
-      h1('Your draft is not submitted yet') +
-        p(
-          `Hello${o.name ? ` ${esc(o.name)}` : ''}, you have an unfinished entry for <strong>${esc(o.competition)}</strong>. Entries close on ${esc(o.closesAt)} and drafts cannot be submitted after that.`,
-        ) +
-        button('Finish my submission', o.link),
-      `${o.competition} closes ${o.closesAt}.`,
-    ),
-  }),
+  /**
+   * A draft is about to miss a deadline. With `collection`, the deadline is a
+   * year-round competition's Perspectives collection deadline: the draft can
+   * still be submitted afterwards, it just goes to the next collection.
+   */
+  deadlineReminder: (o: { name: string; competition: string; closesAt: string; link: string; collection?: string }) =>
+    o.collection
+      ? {
+          subject: `Submit by ${o.closesAt} to be considered for ${o.collection}`,
+          html: layout(
+            h1('Your draft is not submitted yet') +
+              p(
+                `Hello${o.name ? ` ${esc(o.name)}` : ''}, you have an unfinished entry for <strong>${esc(o.competition)}</strong>. Submit by ${esc(o.closesAt)} to be considered for <strong>${esc(o.collection)}</strong>. Entries received after that are considered for the next collection.`,
+              ) +
+              button('Finish my submission', o.link),
+            `Submit by ${o.closesAt} to be considered for ${o.collection}.`,
+          ),
+        }
+      : {
+          subject: `${o.competition} closes ${o.closesAt}`,
+          html: layout(
+            h1('Your draft is not submitted yet') +
+              p(
+                `Hello${o.name ? ` ${esc(o.name)}` : ''}, you have an unfinished entry for <strong>${esc(o.competition)}</strong>. Entries close on ${esc(o.closesAt)} and drafts cannot be submitted after that.`,
+              ) +
+              button('Finish my submission', o.link),
+            `${o.competition} closes ${o.closesAt}.`,
+          ),
+        },
 
   judgeAssignment: (o: { name: string; count: number; dueAt: string; link: string }) => ({
     subject: `${o.count} submission${o.count === 1 ? '' : 's'} assigned for review`,

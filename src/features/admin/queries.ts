@@ -1,3 +1,4 @@
+import { NEXT_COLLECTION_FILTER, WAITING_SQL } from '@/lib/competition';
 import { isDbConfigured, query, queryOne } from '@/lib/db';
 
 /** Read models for the staff console. All callers are already behind requireStaff(). */
@@ -23,6 +24,9 @@ export interface AdminCompetition {
   opens_at: string | null;
   closes_at: string | null;
   results_at: string | null;
+  /** The Perspectives collection entries are considered for, and its deadline. */
+  collection_name: string | null;
+  collection_deadline: string | null;
   word_min: number;
   word_max: number;
   max_entries: number;
@@ -114,6 +118,11 @@ export interface AdminSubmissionRow {
   writer_email: string;
   competition_name: string;
   competition_id: string;
+  /** Stamped on submit; NULL after the collection deadline means waiting for the next collection. */
+  considered_for: string | null;
+  /** The competition's current collection and its deadline. */
+  collection_name: string | null;
+  collection_deadline: string | null;
   word_count: number | null;
   submitted_at: string | null;
   consent_status: string | null;
@@ -123,9 +132,25 @@ export interface AdminSubmissionRow {
   average_score: string | null;
 }
 
+/**
+ * The "Considered for" filter: a collection name, or NEXT_COLLECTION_FILTER
+ * for entries waiting for the next collection (sent after their competition's
+ * collection deadline, so stamped NULL). Pushes its parameter and returns the
+ * condition, or null for no filter.
+ */
+function collectionCondition(collection: string | undefined, params: unknown[]): string | null {
+  if (!collection) return null;
+  if (collection === NEXT_COLLECTION_FILTER) {
+    return `EXISTS (SELECT 1 FROM competitions c WHERE c.id = s.competition_id AND ${WAITING_SQL})`;
+  }
+  params.push(collection);
+  return `s.considered_for = $${params.length}`;
+}
+
 export async function adminSubmissions(filters: {
   status?: string;
   competitionId?: string;
+  collection?: string;
   q?: string;
   limit?: number;
 }): Promise<AdminSubmissionRow[]> {
@@ -142,6 +167,8 @@ export async function adminSubmissions(filters: {
     params.push(filters.competitionId);
     where.push(`s.competition_id = $${params.length}`);
   }
+  const byCollection = collectionCondition(filters.collection, params);
+  if (byCollection) where.push(byCollection);
   if (filters.q) {
     params.push(`%${filters.q}%`);
     where.push(`(s.title ILIKE $${params.length} OR s.reference ILIKE $${params.length} OR u.name ILIKE $${params.length})`);
@@ -152,7 +179,10 @@ export async function adminSubmissions(filters: {
     () =>
       query<AdminSubmissionRow>(
         `SELECT s.id, s.reference, s.title, s.status, u.name AS writer_name, u.email AS writer_email,
-                c.name AS competition_name, c.id AS competition_id, s.word_count, s.submitted_at,
+                c.name AS competition_name, c.id AS competition_id,
+                s.considered_for, NULLIF(btrim(c.collection_name), '') AS collection_name,
+                c.collection_deadline,
+                s.word_count, s.submitted_at,
                 gc.status AS consent_status, p.age_band,
                 count(ra.id) FILTER (WHERE ra.status <> 'revoked')::int AS assigned,
                 count(ra.id) FILTER (WHERE ra.status = 'completed')::int AS completed,
@@ -165,7 +195,7 @@ export async function adminSubmissions(filters: {
            LEFT JOIN review_assignments ra ON ra.submission_id = s.id
            LEFT JOIN reviews r ON r.assignment_id = ra.id
           WHERE ${where.join(' AND ')}
-          GROUP BY s.id, u.name, u.email, c.name, c.id, gc.status, p.age_band
+          GROUP BY s.id, u.name, u.email, c.name, c.id, c.collection_name, c.collection_deadline, gc.status, p.age_band
           ORDER BY s.submitted_at DESC NULLS LAST
           LIMIT $${params.length}`,
         params,
@@ -181,6 +211,7 @@ export async function adminSubmissions(filters: {
  */
 export async function adminSubmissionCounts(filters: {
   competitionId?: string;
+  collection?: string;
   q?: string;
 }): Promise<Record<string, { n: number; total: number }>> {
   const conds: string[] = [];
@@ -189,6 +220,8 @@ export async function adminSubmissionCounts(filters: {
     params.push(filters.competitionId);
     conds.push(`s.competition_id = $${params.length}`);
   }
+  const byCollection = collectionCondition(filters.collection, params);
+  if (byCollection) conds.push(byCollection);
   if (filters.q) {
     params.push(`%${filters.q}%`);
     conds.push(`(s.title ILIKE $${params.length} OR s.reference ILIKE $${params.length} OR u.name ILIKE $${params.length})`);
@@ -209,6 +242,28 @@ export async function adminSubmissionCounts(filters: {
     [],
   );
   return Object.fromEntries(rows.map((r) => [r.status, { n: r.n, total: r.total }]));
+}
+
+/**
+ * The choices for the "Considered for" filter: every collection an entry has
+ * been considered for, newest first, and whether any competition has a
+ * collection at all (only then can an entry be waiting for the next one).
+ */
+export async function adminCollections(): Promise<{ names: string[]; any: boolean }> {
+  const row = await safe(
+    () =>
+      queryOne<{ names: string[]; has_any: boolean }>(
+        `SELECT COALESCE((SELECT array_agg(considered_for ORDER BY last_at DESC)
+                            FROM (SELECT considered_for, max(submitted_at) AS last_at
+                                    FROM submissions
+                                   WHERE considered_for IS NOT NULL
+                                   GROUP BY considered_for) x), '{}') AS names,
+                EXISTS (SELECT 1 FROM competitions
+                         WHERE NULLIF(btrim(collection_name), '') IS NOT NULL) AS has_any`,
+      ),
+    null,
+  );
+  return { names: row?.names ?? [], any: Boolean(row?.has_any) };
 }
 
 export async function reviewsForSubmission(submissionId: string) {

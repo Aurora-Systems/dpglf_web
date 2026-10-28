@@ -144,6 +144,8 @@ export const competitionSchema = z.object({
   opensAt: z.string().trim().max(40).optional().default(''),
   closesAt: z.string().trim().max(40).optional().default(''),
   resultsAt: z.string().trim().max(40).optional().default(''),
+  collectionName: optionalText(120),
+  collectionDeadline: z.string().trim().max(40).optional().default(''),
   blindJudging: z.coerce.boolean().optional().default(false),
   allowScoreRevision: z.coerce.boolean().optional().default(false),
   requiresGuardianConsent: z.coerce.boolean().optional().default(false),

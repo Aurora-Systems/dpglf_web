@@ -44,6 +44,12 @@ describe('submissionBlockers', () => {
     ).toEqual([]);
   });
 
+  it('blocks a draft once a year-round competition is no longer open', () => {
+    const yearRound = { ...ready, closes_at: null };
+    expect(submissionBlockers({ ...yearRound, competition_status: 'open' })).toEqual([]);
+    expect(submissionBlockers({ ...yearRound, competition_status: 'closed' })).toEqual(['This competition has closed.']);
+  });
+
   it('blocks entries to a closed competition unless an admin reopened it', () => {
     expect(submissionBlockers({ ...ready, closes_at: PAST })).toHaveLength(1);
     expect(submissionBlockers({ ...ready, closes_at: PAST, reopened_until: FUTURE })).toEqual([]);

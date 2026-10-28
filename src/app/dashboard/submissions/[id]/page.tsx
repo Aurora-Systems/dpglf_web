@@ -5,6 +5,7 @@ import { StatusBadge } from '@/components/dashboard/StatusBadge';
 import { Alert, Badge, ButtonAnchor, Card, DescList, Panel } from '@/components/ui';
 import { CopyButton } from '@/components/client';
 import { requireUser, submissionAccess, isStaff, hasRole } from '@/lib/permissions';
+import { considerationNote, consideredForLabel } from '@/lib/competition';
 import { formatBytes, formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { STATUS_LABELS, STATUS_WRITER_COPY, canTransition, type SubmissionStatus } from '@/lib/workflow';
 import {
@@ -44,6 +45,10 @@ export default async function SubmissionDetailPage({
 
   const canRevise =
     (isOwner || staffView) && ['SHORTLISTED', 'MENTORSHIP', 'EDITORIAL'].includes(submission.status);
+  // The Perspectives collection, once the entry has been sent.
+  const sent = submission.status !== 'DRAFT';
+  const consideration = sent ? considerationNote(submission, submission) : null;
+  const collection = sent ? consideredForLabel(submission, submission) : null;
   const canWithdraw = isOwner && canTransition(submission.status, 'WITHDRAWN', { roles: [], isOwner: true });
 
   return (
@@ -76,6 +81,7 @@ export default async function SubmissionDetailPage({
             )}
             Keep it: it identifies this entry in every conversation with the Foundation. A receipt
             is on its way to {submission.writer_email}.
+            {consideration && <span className="mt-2 block font-medium">{consideration}.</span>}
           </Alert>
         )}
 
@@ -250,6 +256,7 @@ export default async function SubmissionDetailPage({
                 <DescList
                   rows={[
                     ['Programme', submission.competition_name],
+                    ...(collection ? ([['Considered for', collection]] as [string, string][]) : []),
                     ['Submitted', submission.submitted_at ? formatDateTime(submission.submitted_at) : 'Not yet'],
                     ['Words', submission.word_count ? formatNumber(submission.word_count) : 'Not counted'],
                     ['Rules version', submission.rules_version],

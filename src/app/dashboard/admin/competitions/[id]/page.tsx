@@ -5,7 +5,8 @@ import { PageHeader } from '@/components/dashboard/Shell';
 import { StatusBadge } from '@/components/dashboard/StatusBadge';
 import { Alert, Badge, ButtonLink, Card, Panel, Table, Td, Th, cx } from '@/components/ui';
 import { requireStaff } from '@/lib/permissions';
-import { formatDate, formatNumber } from '@/lib/format';
+import { collectionDeadlinePassed } from '@/lib/competition';
+import { deadlineLabel, formatDate, formatNumber } from '@/lib/format';
 import { adminCompetition, rubrics } from '@/features/admin/queries';
 import { judgingProgress } from '@/features/judging/queries';
 import { CompetitionForm, RubricForm } from '@/features/admin/Forms';
@@ -69,6 +70,9 @@ export default async function AdminCompetitionPage({
             {closingDatePassed(competition) && (
               <p className="mt-1 text-[13px] text-gold-700">Closing date has passed</p>
             )}
+            {competition.status === 'open' && collectionDeadlinePassed(competition) && (
+              <p className="mt-1 text-[13px] text-gold-700">Collection deadline has passed</p>
+            )}
           </SummaryCard>
 
           <SummaryCard label="Entries">
@@ -93,9 +97,23 @@ export default async function AdminCompetitionPage({
               <dt className="text-muted">Opens</dt>
               <dd className="text-forest-900">{dateOrNotSet(competition.opens_at)}</dd>
               <dt className="text-muted">Closes</dt>
-              <dd className="text-forest-900">{dateOrNotSet(competition.closes_at)}</dd>
+              <dd className="text-forest-900">
+                {competition.closes_at || competition.status !== 'open'
+                  ? dateOrNotSet(competition.closes_at)
+                  : deadlineLabel(null, 'open')}
+              </dd>
               <dt className="text-muted">Results</dt>
               <dd className="text-forest-900">{dateOrNotSet(competition.results_at)}</dd>
+              <dt className="text-muted">Collection</dt>
+              <dd className="text-forest-900">
+                {competition.collection_name ?? 'Not set'}
+                {competition.collection_name && competition.collection_deadline && (
+                  <span className={cx('block', collectionDeadlinePassed(competition) ? 'text-gold-700' : 'text-muted')}>
+                    {collectionDeadlinePassed(competition) ? 'Deadline was ' : 'Entries by '}
+                    <span className="whitespace-nowrap">{formatDate(competition.collection_deadline)}</span>
+                  </span>
+                )}
+              </dd>
             </dl>
           </SummaryCard>
 

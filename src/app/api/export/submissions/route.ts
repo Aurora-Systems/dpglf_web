@@ -1,5 +1,6 @@
 import { audit } from '@/lib/audit';
 import { requireApiRole } from '@/lib/permissions';
+import { consideredForLabel } from '@/lib/competition';
 import { adminSubmissions } from '@/features/admin/queries';
 
 /**
@@ -23,9 +24,10 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const competitionId = url.searchParams.get('competition') ?? undefined;
   const status = url.searchParams.get('status') ?? undefined;
+  const collection = url.searchParams.get('collection') ?? undefined;
   const q = url.searchParams.get('q') ?? undefined;
 
-  const rows = await adminSubmissions({ competitionId, status, q, limit: 5000 });
+  const rows = await adminSubmissions({ competitionId, status, collection, q, limit: 5000 });
 
   const header = [
     'reference',
@@ -35,6 +37,7 @@ export async function GET(req: Request) {
     'writer_email',
     'age_band',
     'competition',
+    'considered_for',
     'words',
     'submitted_at',
     'consent',
@@ -53,6 +56,7 @@ export async function GET(req: Request) {
         r.writer_email,
         r.age_band ?? '',
         r.competition_name,
+        consideredForLabel(r, r) ?? '',
         r.word_count ?? '',
         r.submitted_at ?? '',
         r.consent_status ?? '',
@@ -69,7 +73,7 @@ export async function GET(req: Request) {
     actorId: user.userId,
     action: 'export.submissions',
     entityType: 'system',
-    metadata: { rows: rows.length, competitionId, status },
+    metadata: { rows: rows.length, competitionId, status, collection },
   });
 
   const stamp = new Date().toISOString().slice(0, 10);

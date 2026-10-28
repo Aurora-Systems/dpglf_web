@@ -221,6 +221,12 @@ CREATE TABLE IF NOT EXISTS competitions (
   allow_score_revision boolean NOT NULL DEFAULT false,
   requires_guardian_consent boolean NOT NULL DEFAULT true,
   rules_version    text NOT NULL DEFAULT 'v1',
+  -- The Perspectives anthology an entry is considered for. A year-round
+  -- competition (closes_at NULL) keeps accepting entries; those received by
+  -- collection_deadline are considered for collection_name, later ones wait
+  -- for the next collection.
+  collection_name     text,
+  collection_deadline timestamptz,
   hero_file_id     uuid REFERENCES files(id) ON DELETE SET NULL,
   status           text NOT NULL DEFAULT 'draft'
                      CHECK (status IN ('draft', 'open', 'closed', 'judging', 'completed', 'archived')),
@@ -251,6 +257,12 @@ CREATE TABLE IF NOT EXISTS submissions (
   consent_id     uuid REFERENCES guardian_consents(id) ON DELETE SET NULL,
   declarations   jsonb NOT NULL DEFAULT '{}'::jsonb,
   rules_version  text,
+  -- The collection this entry is considered for, stamped when the writer
+  -- submits. NULL on an entry submitted after its competition's collection
+  -- deadline means it waits for the next collection (and joins it when an
+  -- admin names one); NULL on an entry from before the competition had a
+  -- collection means it belongs to none.
+  considered_for text,
   status         text NOT NULL DEFAULT 'DRAFT' CHECK (status IN (
                    'DRAFT', 'SUBMITTED', 'ELIGIBILITY_REVIEW', 'ELIGIBLE', 'INELIGIBLE',
                    'ASSIGNED_FOR_JUDGING', 'JUDGED', 'SHORTLISTED', 'NOT_SELECTED',
@@ -758,3 +770,10 @@ ALTER TABLE emoworld_sync_queue ADD CONSTRAINT emoworld_sync_queue_status_check
 ALTER TABLE emoworld_sync_queue DROP CONSTRAINT IF EXISTS emoworld_sync_queue_action_check;
 ALTER TABLE emoworld_sync_queue ADD CONSTRAINT emoworld_sync_queue_action_check
   CHECK (action IN ('send', 'withdraw'));
+
+-- Year-round entries and the Perspectives collection deadline. NULL everywhere
+-- means what it meant before: no collection, entries counted per competition.
+ALTER TABLE competitions ADD COLUMN IF NOT EXISTS collection_name text;
+ALTER TABLE competitions ADD COLUMN IF NOT EXISTS collection_deadline timestamptz;
+ALTER TABLE submissions  ADD COLUMN IF NOT EXISTS considered_for text;
+CREATE INDEX IF NOT EXISTS submissions_comp_considered_idx ON submissions (competition_id, considered_for);

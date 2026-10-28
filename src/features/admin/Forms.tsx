@@ -30,6 +30,7 @@ import {
   updateRolesAction,
 } from './actions';
 import { assignJudgesAction, unlockReviewAction } from '@/features/judging/actions';
+import { DEFAULT_WORD_MAX, DEFAULT_WORD_MIN } from '@/lib/competition';
 import { toFoundationInput } from '@/lib/format';
 import { reopenSubmissionAction } from '@/features/workflow/actions';
 
@@ -60,6 +61,8 @@ export function CompetitionForm({
     opens_at: string | null;
     closes_at: string | null;
     results_at: string | null;
+    collection_name: string | null;
+    collection_deadline: string | null;
     blind_judging: boolean;
     allow_score_revision: boolean;
     requires_guardian_consent: boolean;
@@ -112,14 +115,49 @@ export function CompetitionForm({
 
         <FormSection title="Dates" description="All times are Harare time. Writers cannot submit after the closing time.">
           <div className="grid gap-5 sm:grid-cols-2">
-            <Field label="Opens" htmlFor="opensAt">
+            {/* Both hints are one line, so the two inputs line up. */}
+            <Field label="Opens" htmlFor="opensAt" hint="Shown on the website as the opening date.">
               <Input id="opensAt" name="opensAt" type="datetime-local" defaultValue={v('opensAt', dtLocal(c?.opens_at))} />
             </Field>
-            <Field label="Closes" htmlFor="closesAt">
+            <Field label="Closes" htmlFor="closesAt" hint="Leave blank to accept entries all year.">
               <Input id="closesAt" name="closesAt" type="datetime-local" defaultValue={v('closesAt', dtLocal(c?.closes_at))} />
             </Field>
             <Field label="Results announced" htmlFor="resultsAt">
               <Input id="resultsAt" name="resultsAt" type="datetime-local" defaultValue={v('resultsAt', dtLocal(c?.results_at))} />
+            </Field>
+          </div>
+        </FormSection>
+
+        <FormSection
+          title="Perspectives collection"
+          description="Entries received by the deadline are considered for this collection. Later ones wait for the next, and join it when you name it here, as long as they arrived by its deadline."
+        >
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field
+              label="Collection name"
+              htmlFor="collectionName"
+              hint="For example Perspectives 2027."
+              error={state.errors?.collectionName}
+            >
+              <Input
+                id="collectionName"
+                name="collectionName"
+                maxLength={120}
+                placeholder="Perspectives 2027"
+                defaultValue={v('collectionName', c?.collection_name)}
+              />
+            </Field>
+            <Field
+              label="Collection deadline"
+              htmlFor="collectionDeadline"
+              hint="Harare time. Leave blank for no deadline."
+            >
+              <Input
+                id="collectionDeadline"
+                name="collectionDeadline"
+                type="datetime-local"
+                defaultValue={v('collectionDeadline', dtLocal(c?.collection_deadline))}
+              />
             </Field>
           </div>
         </FormSection>
@@ -136,7 +174,13 @@ export function CompetitionForm({
           <Field label="Eligible countries" htmlFor="countries" hint="Comma separated.">
             <Input id="countries" name="countries" defaultValue={v('countries', c?.countries?.join(', '))} />
           </Field>
-          <Field label="Entries per writer" htmlFor="maxEntries" required className="sm:max-w-[calc(50%-0.625rem)]">
+          <Field
+            label="Entries per writer"
+            htmlFor="maxEntries"
+            required
+            hint="Counted for each Perspectives collection when one is set."
+            className="sm:max-w-[calc(50%-0.625rem)]"
+          >
             <Input
               id="maxEntries"
               name="maxEntries"
@@ -161,10 +205,10 @@ export function CompetitionForm({
         <FormSection title="Entries" description="The limits and themes writers see when they enter.">
           <div className="grid grid-cols-2 gap-5">
             <Field label="Minimum words" htmlFor="wordMin" required>
-              <Input id="wordMin" name="wordMin" type="number" min={0} required defaultValue={v('wordMin', c?.word_min ?? 500)} />
+              <Input id="wordMin" name="wordMin" type="number" min={0} required defaultValue={v('wordMin', c?.word_min ?? DEFAULT_WORD_MIN)} />
             </Field>
             <Field label="Maximum words" htmlFor="wordMax" required>
-              <Input id="wordMax" name="wordMax" type="number" min={1} required defaultValue={v('wordMax', c?.word_max ?? 3000)} />
+              <Input id="wordMax" name="wordMax" type="number" min={1} required defaultValue={v('wordMax', c?.word_max ?? DEFAULT_WORD_MAX)} />
             </Field>
           </div>
           <Field label="Themes" htmlFor="themes" hint="Comma separated. These become the checkboxes writers see.">

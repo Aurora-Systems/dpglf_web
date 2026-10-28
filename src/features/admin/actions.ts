@@ -3,7 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { RedirectType, redirect } from 'next/navigation';
 import { audit } from '@/lib/audit';
-import { getSessionUser, revokeAllRefreshTokens } from '@/lib/auth';
+import { clientIp, getSessionUser, revokeAllRefreshTokens } from '@/lib/auth';
+import { DEFAULT_WORD_MAX, DEFAULT_WORD_MIN, WAITING_SQL } from '@/lib/competition';
 import { query, queryOne, tx } from '@/lib/db';
 import { slugify } from '@/lib/format';
 import { isStaff, isSuperAdmin } from '@/lib/access';
@@ -53,12 +54,14 @@ export async function saveCompetitionAction(_prev: ActionState, form: FormData):
     countries: str(form, 'countries'),
     minAge: str(form, 'minAge') || undefined,
     maxAge: str(form, 'maxAge') || undefined,
-    wordMin: str(form, 'wordMin') || 500,
-    wordMax: str(form, 'wordMax') || 3000,
+    wordMin: str(form, 'wordMin') || DEFAULT_WORD_MIN,
+    wordMax: str(form, 'wordMax') || DEFAULT_WORD_MAX,
     maxEntries: str(form, 'maxEntries') || 1,
     opensAt: str(form, 'opensAt'),
     closesAt: str(form, 'closesAt'),
     resultsAt: str(form, 'resultsAt'),
+    collectionName: str(form, 'collectionName'),
+    collectionDeadline: str(form, 'collectionDeadline'),
     blindJudging: bool(form, 'blindJudging'),
     allowScoreRevision: bool(form, 'allowScoreRevision'),
     requiresGuardianConsent: bool(form, 'requiresGuardianConsent'),
@@ -68,6 +71,10 @@ export async function saveCompetitionAction(_prev: ActionState, form: FormData):
   if (!parsed.success) return invalid(parsed.error);
   const d = parsed.data;
   if (d.wordMax < d.wordMin) return fail('The maximum word count must be above the minimum.');
+  const collectionName = nullable(d.collectionName ?? '');
+  if (!collectionName && d.collectionDeadline) {
+    return fail('Give the collection a name, or clear its deadline.', { collectionName: 'Name the collection' });
+  }
 
   // Changing the rules after entries have opened must not silently rewrite what
   // earlier entrants agreed to — bump the version instead.
@@ -110,36 +117,100 @@ export async function saveCompetitionAction(_prev: ActionState, form: FormData):
     d.status,
     nullable(d.rubricId ?? ''),
     rulesVersion,
+    collectionName,
+    nullable(d.collectionDeadline ?? ''),
   ];
 
   let competitionId = id;
+  // Entries that were waiting for the next collection and now belong to the one this save names.
+  let rolledOver = 0;
+  let renamed = false;
   try {
     if (id) {
-      await query(
-        `UPDATE competitions SET
-            name = $2, slug = $3, tagline = $4, description = $5, rules_html = $6,
-            eligibility_html = $7, themes = $8, countries = $9, min_age = $10, max_age = $11,
-            word_min = $12, word_max = $13, max_entries = $14,
-            -- The form sends Harare wall-clock time with no offset (see FOUNDATION_TZ).
-            opens_at = $15::timestamp AT TIME ZONE 'Africa/Harare',
-            closes_at = $16::timestamp AT TIME ZONE 'Africa/Harare',
-            results_at = $17::timestamp AT TIME ZONE 'Africa/Harare',
-            blind_judging = $18, allow_score_revision = $19, requires_guardian_consent = $20,
-            status = $21, rubric_id = $22::uuid, rules_version = $23, updated_at = now()
-          WHERE id = $1`,
-        [id, ...values],
-      );
+      rolledOver = await tx(async (q) => {
+        const [before] = await q<{ collection_name: string | null }>(
+          `SELECT collection_name FROM competitions WHERE id = $1 FOR UPDATE`,
+          [id],
+        );
+        renamed = Boolean(collectionName) && collectionName !== (before?.collection_name?.trim() || null);
+
+        // Entries waiting for the next collection (sent after the current
+        // collection deadline) join the collection this save names, if they
+        // arrived by its deadline (or it has none): when the name changes (the
+        // rollover), or, for the same collection, when its deadline is moved
+        // later or cleared. One that arrived after the new deadline too keeps
+        // waiting, as it would had it been submitted now; so does every waiting
+        // entry when a collection is only renamed and keeps its deadline.
+        // Judged against the competition as it stands, so this runs before the
+        // update. Drafts sit in no bucket until they are submitted, and entries
+        // sent before the competition had a collection belong to none, so
+        // neither moves.
+        const moved = collectionName
+          ? await q<{ id: string }>(
+              `UPDATE submissions s SET considered_for = $2
+                 FROM competitions c
+                WHERE c.id = $1 AND s.competition_id = c.id
+                  AND s.status NOT IN ('DRAFT', 'WITHDRAWN')
+                  AND ${WAITING_SQL}
+                  AND ($3::timestamp IS NULL
+                       OR s.submitted_at <= $3::timestamp AT TIME ZONE 'Africa/Harare')
+                RETURNING s.id`,
+              [id, collectionName, nullable(d.collectionDeadline ?? '')],
+            )
+          : [];
+
+        await q(
+          `UPDATE competitions SET
+              name = $2, slug = $3, tagline = $4, description = $5, rules_html = $6,
+              eligibility_html = $7, themes = $8, countries = $9, min_age = $10, max_age = $11,
+              word_min = $12, word_max = $13, max_entries = $14,
+              -- The form sends Harare wall-clock time with no offset (see FOUNDATION_TZ).
+              -- A blank closing time means the competition is open all year.
+              opens_at = $15::timestamp AT TIME ZONE 'Africa/Harare',
+              closes_at = $16::timestamp AT TIME ZONE 'Africa/Harare',
+              results_at = $17::timestamp AT TIME ZONE 'Africa/Harare',
+              blind_judging = $18, allow_score_revision = $19, requires_guardian_consent = $20,
+              status = $21, rubric_id = $22::uuid, rules_version = $23,
+              collection_name = $24,
+              collection_deadline = $25::timestamp AT TIME ZONE 'Africa/Harare',
+              updated_at = now()
+            WHERE id = $1`,
+          [id, ...values],
+        );
+
+        if (moved.length > 0) {
+          await q(
+            `INSERT INTO audit_events (actor_id, action, entity_type, entity_id, metadata, ip)
+             VALUES ($1, 'competition.collection_rolled_over', 'competition', $2, $3, $4)`,
+            [
+              guard.user.userId,
+              id,
+              JSON.stringify({
+                from: before?.collection_name ?? null,
+                to: collectionName,
+                reason: renamed ? 'new_collection' : 'deadline_moved',
+                entries: moved.length,
+                submissionIds: moved.map((m) => m.id),
+              }),
+              await clientIp(),
+            ],
+          );
+        }
+        return moved.length;
+      });
     } else {
       const row = await queryOne<{ id: string }>(
         `INSERT INTO competitions
            (name, slug, tagline, description, rules_html, eligibility_html, themes, countries,
             min_age, max_age, word_min, word_max, max_entries, opens_at, closes_at, results_at,
-            blind_judging, allow_score_revision, requires_guardian_consent, status, rubric_id, rules_version)
+            blind_judging, allow_score_revision, requires_guardian_consent, status, rubric_id, rules_version,
+            collection_name, collection_deadline)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
                  $14::timestamp AT TIME ZONE 'Africa/Harare',
                  $15::timestamp AT TIME ZONE 'Africa/Harare',
                  $16::timestamp AT TIME ZONE 'Africa/Harare',
-                 $17,$18,$19,$20,$21::uuid,$22)
+                 $17,$18,$19,$20,$21::uuid,$22,$23,
+                 $24::timestamp AT TIME ZONE 'Africa/Harare')
          RETURNING id`,
         values,
       );
@@ -157,13 +228,19 @@ export async function saveCompetitionAction(_prev: ActionState, form: FormData):
     action: id ? 'competition.updated' : 'competition.created',
     entityType: 'competition',
     entityId: competitionId,
-    metadata: { slug: d.slug, status: d.status, rulesVersion },
+    metadata: { slug: d.slug, status: d.status, rulesVersion, collection: collectionName },
   });
 
   revalidatePath('/dashboard/admin/competitions');
   revalidatePath(`/programmes/${d.slug}`);
   if (!id) redirect(`/dashboard/admin/competitions/${competitionId}?created=1`);
-  return ok(rulesChanged ? `Saved. Rules updated to ${rulesVersion}.` : 'Competition saved.');
+  const notes = [
+    rulesChanged ? `Rules updated to ${rulesVersion}.` : null,
+    rolledOver > 0
+      ? `${rolledOver} ${rolledOver === 1 ? 'entry that was' : 'entries that were'} waiting for the next collection ${rolledOver === 1 ? 'is' : 'are'} now considered for ${collectionName}${renamed ? '' : ', as the deadline now covers them'}.`
+      : null,
+  ].filter(Boolean);
+  return ok(notes.length > 0 ? `Saved. ${notes.join(' ')}` : 'Competition saved.');
 }
 
 export async function saveRubricAction(_prev: ActionState, form: FormData): Promise<ActionState> {

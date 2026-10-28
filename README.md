@@ -128,6 +128,15 @@ failed — for example everything queued while the Resend domain was unverified.
 refresh token on document navigations and server-action submits, so a writer who leaves the
 submission wizard open for an hour does not lose their session — or their form post.
 
+**Year-round entries, annual collections.** A competition with no closing date is open all year.
+Its Perspectives collection (`competitions.collection_name`, e.g. "Perspectives 2027", and
+`collection_deadline`) decides what an entry is considered for: `submitAction` stamps
+`submissions.considered_for` in the same statement as the status, the collection on or before
+the deadline and NULL after it (waiting for the next collection). Naming the next collection in
+the admin moves the waiting entries that arrived by its deadline into it, with an audit event.
+Entries per writer are counted per collection. The rules live in `lib/competition.ts`, with their
+SQL twins.
+
 **Policies degrade honestly.** The business plan does not define legal wording. Until the
 Foundation publishes an approved policy, each policy page states exactly what the platform actually
 does. Nobody is asked to consent to something undocumented.
@@ -182,8 +191,9 @@ until then stories accumulate safely and the admin console shows the backlog. Ap
 
 ## Scheduled work
 
-`/api/cron` sends 72-hour and 24-hour deadline reminders to unfinished drafts, retries unsent email,
-drains the Emoworld queue and prunes old rate-limit counters. Everything it does is idempotent.
+`/api/cron` sends 72-hour and 24-hour deadline reminders to unfinished drafts (before a competition's
+closing time or, for one open all year, before its Perspectives collection deadline), retries unsent
+email, drains the Emoworld queue and prunes old rate-limit counters. Everything it does is idempotent.
 
 Netlify gives the route no clock, so a separate **Deno Deploy** service in [`cron/`](cron/README.md)
 calls it every six hours with the shared `CRON_KEY`. That service holds no database credentials and

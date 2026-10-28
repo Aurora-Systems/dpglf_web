@@ -73,11 +73,16 @@ export async function AdminHome({
                       ? `Next closes ${formatDate(kpis.nextClosingAt)}`
                       : kpis.openCompetitions === 0
                         ? 'None open right now'
-                        : attention.pastClosing >= kpis.openCompetitions
-                          ? kpis.openCompetitions === 1
-                            ? 'Closing date has passed'
-                            : 'Closing dates have passed'
-                          : 'No upcoming closing date',
+                        : kpis.nextCollection
+                          ? // The date stays on one line when the hint wraps.
+                            `${kpis.nextCollection.name}: entries by ${formatDate(kpis.nextCollection.deadline).replace(/ /g, ' ')}`
+                          : kpis.yearRoundOpen > 0
+                            ? 'Open all year'
+                            : attention.pastClosing >= kpis.openCompetitions
+                              ? kpis.openCompetitions === 1
+                                ? 'Closing date has passed'
+                                : 'Closing dates have passed'
+                              : 'No upcoming closing date',
                     href: '/dashboard/admin/competitions',
                   },
                   {
@@ -292,6 +297,15 @@ function attentionItems(a: AdminAttention): AttentionItem[] {
       sentence: `${formatNumber(a.pastClosing)} ${one(a.pastClosing) ? 'competition is' : 'competitions are'} still open after the closing date`,
       hint: one(a.pastClosing) ? 'Close it, or move it on to judging.' : 'Close them, or move them on to judging.',
       href: a.pastClosingId ? `/dashboard/admin/competitions/${a.pastClosingId}` : '/dashboard/admin/competitions',
+      compartment: 'Programmes',
+      clear: 'competition dates',
+    },
+    {
+      key: 'collection-past',
+      count: a.collectionPast,
+      sentence: `${formatNumber(a.collectionPast)} ${one(a.collectionPast) ? 'competition is' : 'competitions are'} past the Perspectives collection deadline`,
+      hint: 'New entries wait for the next collection. Name it, with its deadline, when you are ready.',
+      href: a.collectionPastId ? `/dashboard/admin/competitions/${a.collectionPastId}` : '/dashboard/admin/competitions',
       compartment: 'Programmes',
       clear: 'competition dates',
     },

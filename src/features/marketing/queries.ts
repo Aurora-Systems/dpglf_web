@@ -30,13 +30,17 @@ export interface CompetitionCard {
   themes: string[];
   min_age: number | null;
   max_age: number | null;
+  /** The Perspectives collection entries are considered for, and its deadline. */
+  collection_name: string | null;
+  collection_deadline: string | null;
 }
 
 export async function featuredCompetition(): Promise<CompetitionCard | null> {
   return safe(
     () =>
       queryOne<CompetitionCard>(
-        `SELECT id, name, slug, tagline, status, opens_at, closes_at, word_min, word_max, themes, min_age, max_age
+        `SELECT id, name, slug, tagline, status, opens_at, closes_at, word_min, word_max, themes, min_age, max_age,
+                collection_name, collection_deadline
            FROM competitions
           WHERE status IN ('open', 'judging', 'closed')
           ORDER BY is_featured DESC,
@@ -52,10 +56,15 @@ export async function openCompetitions(): Promise<CompetitionCard[]> {
   return safe(
     () =>
       query<CompetitionCard>(
-        `SELECT id, name, slug, tagline, status, opens_at, closes_at, word_min, word_max, themes, min_age, max_age
+        `SELECT id, name, slug, tagline, status, opens_at, closes_at, word_min, word_max, themes, min_age, max_age,
+                collection_name, collection_deadline
            FROM competitions
           WHERE status IN ('open', 'judging', 'closed', 'completed')
-          ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, closes_at DESC NULLS LAST
+          -- Open first, year-round ones (no closing date) leading them; then the
+          -- most recently closed.
+          ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END,
+                   (status = 'open' AND closes_at IS NULL) DESC,
+                   closes_at DESC NULLS LAST
           LIMIT 12`,
       ),
     [],
@@ -255,7 +264,7 @@ export async function competitionBySlug(slug: string): Promise<CompetitionDetail
         `SELECT id, name, slug, tagline, description, rules_html, eligibility_html, faq,
                 themes, languages, countries, min_age, max_age, word_min, word_max, max_entries,
                 opens_at, closes_at, results_at, status, blind_judging, requires_guardian_consent,
-                rules_version
+                rules_version, collection_name, collection_deadline
            FROM competitions
           WHERE slug = $1 AND status <> 'draft'`,
         [slug],

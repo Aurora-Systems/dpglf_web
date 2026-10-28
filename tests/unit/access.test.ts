@@ -55,6 +55,16 @@ describe('canEditSubmission', () => {
     expect(canEditSubmission('DRAFT', PAST, FUTURE)).toBe(true);
     expect(canEditSubmission('SUBMITTED', PAST, PAST)).toBe(false);
   });
+
+  it('a competition open all year (no closing time) is closed by its status alone', () => {
+    expect(canEditSubmission('DRAFT', null, null, 'open')).toBe(true);
+    expect(canEditSubmission('DRAFT', null, null, 'closed')).toBe(false);
+    expect(canEditSubmission('DRAFT', null, null, 'judging')).toBe(false);
+    expect(canEditSubmission('DRAFT', FUTURE, null, 'closed')).toBe(false);
+    expect(canEditSubmission('DRAFT', PAST, null, 'open')).toBe(false);
+    // A reopen window still lets the writer back in.
+    expect(canEditSubmission('DRAFT', null, FUTURE, 'closed')).toBe(true);
+  });
 });
 
 describe('archive visibility', () => {

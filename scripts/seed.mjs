@@ -81,7 +81,7 @@ const BAOBAB_RULES = `
 <p>Tales from the Baobab is open to writers under the age of eighteen. Entries must be the writer's
 own original work, written in the language of entry, and not previously published.</p>
 <h3>Length and format</h3>
-<p>Stories must be between 500 and 3,000 words. Upload a Word (.docx), PDF, RTF or plain text file
+<p>Stories must be between 3,000 and 5,000 words. Upload a Word (.docx), PDF, RTF or plain text file
 of no more than 4 MB. Do not put your name inside the manuscript, because judging is blind.</p>
 <h3>Consent</h3>
 <p>A parent or guardian must give consent before an entry can be judged. The platform emails them a
@@ -96,7 +96,7 @@ see your name. Decisions of the judging panel are final.</p>
 
 const BAOBAB_ELIGIBILITY = `
 <p>Open to writers under eighteen from Zimbabwe, and progressively across Africa and the global
-African diaspora. One entry per writer per edition.</p>
+African diaspora. One entry per writer for each Perspectives collection.</p>
 <p>Entries in Shona and Ndebele are welcome alongside English. Say which language you are writing
 in when you submit.</p>
 `;
@@ -180,8 +180,8 @@ async function main() {
       ['Zimbabwe'],
       null,
       17,
-      500,
       3000,
+      5000,
       1,
       rubric.id,
     ],

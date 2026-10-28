@@ -1,15 +1,20 @@
 import Link from 'next/link';
 import { SectionTabs } from '@/components/client';
 import { PageHeader } from '@/components/dashboard/Shell';
-import { Badge, ButtonLink, EmptyState, Panel } from '@/components/ui';
+import { Badge, ButtonLink, EmptyState, Panel, cx } from '@/components/ui';
 import { requireStaff } from '@/lib/permissions';
+import { collectionDeadlinePassed, collectionLine } from '@/lib/competition';
 import { deadlineLabel, formatDate, formatNumber } from '@/lib/format';
 import { adminCompetitions, type AdminCompetition } from '@/features/admin/queries';
 import { COMPETITION_TABS } from './tabs';
 import { closingDatePassed, competitionStatus } from './status';
 
 const GROUPS: { title: string; description?: string; statuses: string[] }[] = [
-  { title: 'Open for entries', description: 'Writers can enter until the closing time.', statuses: ['open'] },
+  {
+    title: 'Open for entries',
+    description: 'Writers can enter until the closing time, or all year when there is none.',
+    statuses: ['open'],
+  },
   { title: 'Judging', description: 'Entries are with the judges.', statuses: ['judging'] },
   { title: 'Drafts', description: 'Hidden from the website until you open them.', statuses: ['draft'] },
   { title: 'Closed and past', statuses: ['closed', 'completed', 'archived'] },
@@ -101,7 +106,7 @@ function CompetitionRow({ c }: { c: AdminCompetition }) {
           </div>
           <div>
             <dt className="text-xs text-muted">Deadline</dt>
-            <dd className="mt-0.5 text-forest-900">{deadlineLabel(c.closes_at)}</dd>
+            <dd className="mt-0.5 text-forest-900">{deadlineLabel(c.closes_at, c.status)}</dd>
           </div>
           <div>
             <dt className="text-xs text-muted">Entries</dt>
@@ -121,6 +126,12 @@ function CompetitionRow({ c }: { c: AdminCompetition }) {
           </div>
         </dl>
 
+        {collectionLine(c) && (
+          <p className={cx('mt-3 text-[13px]', collectionDeadlinePassed(c) && c.status === 'open' ? 'text-gold-700' : 'text-muted')}>
+            {collectionLine(c)}.
+            {collectionDeadlinePassed(c) && c.status === 'open' && ' Name the next collection when you are ready.'}
+          </p>
+        )}
         {closingDatePassed(c) && (
           <p className="mt-3 text-[13px] text-gold-700">
             The closing date has passed, so entries are shut. Move it to Judging when you are ready.

@@ -42,6 +42,16 @@ describe('deadlineLabel', () => {
     expect(deadlineLabel(new Date(Date.now() - 86_400_000))).toMatch(/^Closed /);
     expect(deadlineLabel(null)).toBe('No closing date set');
   });
+
+  it('says an open competition with no closing date is open all year', () => {
+    expect(deadlineLabel(null, 'open')).toBe('Open all year');
+    expect(deadlineLabel(undefined, 'open')).toBe('Open all year');
+    expect(deadlineLabel('not a date', 'open')).toBe('Open all year');
+    expect(deadlineLabel(null, 'draft')).toBe('No closing date set');
+    expect(deadlineLabel(null, 'judging')).toBe('No closing date set');
+    // A date always wins over the status.
+    expect(deadlineLabel(new Date(Date.now() - 86_400_000), 'open')).toMatch(/^Closed /);
+  });
 });
 
 describe('display helpers', () => {

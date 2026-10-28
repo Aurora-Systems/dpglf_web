@@ -96,6 +96,7 @@ export async function submissionAccess(
     writer_id: string;
     status: string;
     closes_at: string | null;
+    competition_status: string;
     reopened_until: string | null;
     blind_judging: boolean;
     is_assigned_judge: boolean;
@@ -104,6 +105,7 @@ export async function submissionAccess(
     `SELECT s.writer_id,
             s.status,
             c.closes_at,
+            c.status AS competition_status,
             s.reopened_until,
             c.blind_judging,
             EXISTS (
@@ -135,7 +137,7 @@ export async function submissionAccess(
   return {
     view: true,
     readManuscript: true,
-    edit: owner && canEditSubmission(row.status, row.closes_at, row.reopened_until),
+    edit: owner && canEditSubmission(row.status, row.closes_at, row.reopened_until, row.competition_status),
     // Blind mode applies to judges only — staff and mentors need the identity.
     // A judge later paired as the entry's mentor has been shown the writer on
     // purpose, so the mentor role lifts the blind.

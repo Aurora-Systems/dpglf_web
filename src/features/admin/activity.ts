@@ -18,6 +18,7 @@ const LABELS: Record<string, string> = {
 
   'competition.created': 'created a competition',
   'competition.updated': 'updated a competition',
+  'competition.collection_rolled_over': 'moved entries waiting for the next collection into a Perspectives collection',
   'rubric.created': 'created a judging rubric',
 
   'submission.draft_created': 'started an entry',

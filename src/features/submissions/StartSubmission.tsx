@@ -5,6 +5,7 @@ import { SubmitButton } from '@/components/client';
 import { Radio } from '@/components/form';
 import { Alert } from '@/components/ui';
 import { IDLE } from '@/lib/actions';
+import { submitByLine, type CollectionWindow } from '@/lib/competition';
 import { deadlineLabel } from '@/lib/format';
 import { startSubmissionAction } from './actions';
 
@@ -12,7 +13,8 @@ export function StartSubmission({
   competitions,
   defaultId,
 }: {
-  competitions: { id: string; name: string; tagline: string; closes_at: string | null }[];
+  /** Competitions a writer can enter now, so every one of them is open. */
+  competitions: ({ id: string; name: string; tagline: string; closes_at: string | null } & CollectionWindow)[];
   defaultId: string;
 }) {
   const [state, action] = useActionState(startSubmissionAction, IDLE);
@@ -30,7 +32,10 @@ export function StartSubmission({
             value={c.id}
             defaultChecked={c.id === defaultId}
             label={c.name}
-            hint={`${c.tagline ? `${c.tagline} · ` : ''}${deadlineLabel(c.closes_at)}`}
+            // A tagline's own full stop would read "diaspora. · Open all year".
+            hint={[c.tagline?.replace(/\.\s*$/, ''), deadlineLabel(c.closes_at, 'open'), submitByLine(c)]
+              .filter(Boolean)
+              .join(' · ')}
           />
         ))}
       </fieldset>

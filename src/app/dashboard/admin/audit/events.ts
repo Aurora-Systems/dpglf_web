@@ -116,6 +116,12 @@ export function eventDetail(action: string, metadata: Record<string, unknown> | 
       return str(m.judges) && str(m.submissions)
         ? `${str(m.judges)} judge${m.judges === 1 ? '' : 's'}, ${str(m.submissions)} ${m.submissions === 1 ? 'entry' : 'entries'}`
         : null;
+    case 'competition.collection_rolled_over': {
+      const to = str(m.to);
+      const n = typeof m.entries === 'number' ? m.entries : null;
+      if (!to) return null;
+      return n !== null ? `${n} ${n === 1 ? 'entry' : 'entries'} now considered for ${to}` : `Now considered for ${to}`;
+    }
     case 'export.submissions':
       return str(m.rows) ? `${str(m.rows)} ${m.rows === 1 ? 'row' : 'rows'}` : null;
     case 'notifications.retried':

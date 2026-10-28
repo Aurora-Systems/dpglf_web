@@ -5,6 +5,7 @@ import { NewsPicture } from '@/components/site/NewsPicture';
 import { StoryCard } from '@/components/site/StoryCard';
 import { Badge, ButtonLink, Card, Eyebrow, RuleDiamond, SectionHeading, Stat } from '@/components/ui';
 import { BRAND, SITE, STAGES } from '@/lib/brand';
+import { collectionLine, DEFAULT_WORD_MAX, DEFAULT_WORD_MIN, wordRange } from '@/lib/competition';
 import { deadlineLabel, formatDate, formatNumber } from '@/lib/format';
 import {
   featuredCompetition,
@@ -190,7 +191,7 @@ export default async function HomePage() {
                 <dt className="text-xs tracking-wider text-muted uppercase">Who can enter</dt>
                 <dd className="mt-1 text-[15px] text-forest-900">
                   {competition?.max_age
-                    ? `Writers ${competition.min_age ? `${competition.min_age}–` : 'up to '}${competition.max_age}`
+                    ? `Writers ${competition.min_age ? `${competition.min_age} to ` : 'up to '}${competition.max_age}`
                     : 'Writers under 18'}
                 </dd>
               </div>
@@ -198,8 +199,8 @@ export default async function HomePage() {
                 <dt className="text-xs tracking-wider text-muted uppercase">Length</dt>
                 <dd className="mt-1 text-[15px] text-forest-900">
                   {competition
-                    ? `${formatNumber(competition.word_min)}–${formatNumber(competition.word_max)} words`
-                    : '500–3,000 words'}
+                    ? wordRange(competition.word_min, competition.word_max)
+                    : wordRange(DEFAULT_WORD_MIN, DEFAULT_WORD_MAX)}
                 </dd>
               </div>
               <div>
@@ -211,8 +212,12 @@ export default async function HomePage() {
               <div>
                 <dt className="text-xs tracking-wider text-muted uppercase">Deadline</dt>
                 <dd className="mt-1 text-[15px] text-forest-900">
-                  {competition ? deadlineLabel(competition.closes_at) : 'Announced soon'}
+                  {competition ? deadlineLabel(competition.closes_at, competition.status) : 'Announced soon'}
                 </dd>
+                {/* Where entries go: only while the competition is taking them. */}
+                {competition?.status === 'open' && collectionLine(competition) && (
+                  <dd className="mt-1 text-[13px] leading-snug text-muted">{collectionLine(competition)}</dd>
+                )}
               </div>
             </dl>
 

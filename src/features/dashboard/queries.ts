@@ -88,6 +88,10 @@ export interface AdminKpis {
   mentors: number;
   /** The soonest future closing date among open competitions, if any. */
   nextClosingAt: string | null;
+  /** Open competitions with no closing date, which take entries all year. */
+  yearRoundOpen: number;
+  /** The soonest upcoming Perspectives collection deadline among open competitions, if any. */
+  nextCollection: { name: string; deadline: string } | null;
 }
 
 export async function adminKpis(): Promise<AdminKpis | null> {
@@ -109,8 +113,15 @@ export async function adminKpis(): Promise<AdminKpis | null> {
         (SELECT count(*) FROM user_roles WHERE role = 'judge') AS judges,
         (SELECT count(*) FROM user_roles WHERE role = 'mentor') AS mentors,
         (SELECT min(closes_at) FROM competitions
-          WHERE status = 'open' AND closes_at > now()) AS next_closing_at`,
+          WHERE status = 'open' AND closes_at IS NOT NULL AND closes_at > now()) AS next_closing_at,
+        (SELECT count(*) FROM competitions WHERE status = 'open' AND closes_at IS NULL) AS year_round_open,
+        (SELECT json_build_object('name', btrim(collection_name), 'deadline', collection_deadline)
+           FROM competitions
+          WHERE status = 'open' AND NULLIF(btrim(collection_name), '') IS NOT NULL
+            AND collection_deadline > now()
+          ORDER BY collection_deadline LIMIT 1) AS next_collection`,
     );
+    const next = row?.next_collection as unknown as { name: string; deadline: string } | null | undefined;
     return {
       totalSubmissions: Number(row?.total_submissions ?? 0),
       submissionsThisWeek: Number(row?.week_submissions ?? 0),
@@ -125,6 +136,8 @@ export async function adminKpis(): Promise<AdminKpis | null> {
       judges: Number(row?.judges ?? 0),
       mentors: Number(row?.mentors ?? 0),
       nextClosingAt: row?.next_closing_at ?? null,
+      yearRoundOpen: Number(row?.year_round_open ?? 0),
+      nextCollection: next?.name && next.deadline ? { name: next.name, deadline: next.deadline } : null,
     };
   } catch (e) {
     console.error(`[dashboard:kpis] ${(e as Error).message}`);
@@ -146,6 +159,12 @@ export interface AdminAttention {
   pastClosing: number;
   /** The one such competition, when there is exactly one, so the home can link straight to it. */
   pastClosingId: string | null;
+  /**
+   * Open competitions whose Perspectives collection deadline has gone by, so new
+   * entries are waiting for a collection nobody has named yet.
+   */
+  collectionPast: number;
+  collectionPastId: string | null;
   editorialQueue: number;
   newInquiries: number;
   newMessages: number;
@@ -171,9 +190,17 @@ export async function adminAttention(): Promise<AdminAttention | null> {
             AND s.status NOT IN ('DRAFT','WITHDRAWN','INELIGIBLE','NOT_SELECTED')) AS consents_pending,
         (SELECT count(*) FROM review_assignments
           WHERE status IN ('assigned','in_progress') AND due_at < now()) AS overdue_reviews,
-        (SELECT count(*) FROM competitions WHERE status = 'open' AND closes_at < now()) AS past_closing,
+        -- No closing date means open all year, never past it.
+        (SELECT count(*) FROM competitions
+          WHERE status = 'open' AND closes_at IS NOT NULL AND closes_at < now()) AS past_closing,
         (SELECT CASE WHEN count(*) = 1 THEN min(id::text) END FROM competitions
-          WHERE status = 'open' AND closes_at < now()) AS past_closing_id,
+          WHERE status = 'open' AND closes_at IS NOT NULL AND closes_at < now()) AS past_closing_id,
+        (SELECT count(*) FROM competitions
+          WHERE status = 'open' AND NULLIF(btrim(collection_name), '') IS NOT NULL
+            AND collection_deadline < now()) AS collection_past,
+        (SELECT CASE WHEN count(*) = 1 THEN min(id::text) END FROM competitions
+          WHERE status = 'open' AND NULLIF(btrim(collection_name), '') IS NOT NULL
+            AND collection_deadline < now()) AS collection_past_id,
         (SELECT count(*) FROM submissions WHERE status = 'EDITORIAL') AS editorial_queue,
         (SELECT count(*) FROM adaptation_inquiries WHERE status = 'new') AS new_inquiries,
         (SELECT count(*) FROM contact_messages WHERE status = 'new') AS new_messages,
@@ -189,6 +216,8 @@ export async function adminAttention(): Promise<AdminAttention | null> {
       overdueReviews: n('overdue_reviews'),
       pastClosing: n('past_closing'),
       pastClosingId: typeof row?.past_closing_id === 'string' ? row.past_closing_id : null,
+      collectionPast: n('collection_past'),
+      collectionPastId: typeof row?.collection_past_id === 'string' ? row.collection_past_id : null,
       editorialQueue: n('editorial_queue'),
       newInquiries: n('new_inquiries'),
       newMessages: n('new_messages'),

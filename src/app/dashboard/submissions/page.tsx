@@ -3,9 +3,10 @@ import { PageHeader } from '@/components/dashboard/Shell';
 import { StatusBadge } from '@/components/dashboard/StatusBadge';
 import { ButtonLink, Card, EmptyState, Panel, Table, Td, Th } from '@/components/ui';
 import { requireUser } from '@/lib/permissions';
+import { consideredForLabel, submitByLine } from '@/lib/competition';
 import { deadlineLabel, formatDate, formatNumber, relativeTime } from '@/lib/format';
 import { STATUS_WRITER_COPY, type SubmissionStatus } from '@/lib/workflow';
-import { mySubmissions } from '@/features/submissions/queries';
+import { mySubmissions, type SubmissionListRow } from '@/features/submissions/queries';
 
 export default async function MySubmissionsPage() {
   const user = await requireUser('/dashboard/submissions');
@@ -37,7 +38,7 @@ export default async function MySubmissionsPage() {
           <Link href="/programmes" className="text-gold-700 underline">
             programmes page
           </Link>
-          . You can save a draft and finish it any time before the deadline.
+          . You can save a draft and come back to finish it.
         </EmptyState>
       ) : (
         <div className="space-y-6">
@@ -53,7 +54,13 @@ export default async function MySubmissionsPage() {
                       {d.title || 'Untitled draft'}
                     </Link>
                     <span className="text-muted">
-                      {d.competition_name} · {deadlineLabel(d.closes_at)}
+                      {[
+                        d.competition_name,
+                        deadlineLabel(d.closes_at, d.competition_status),
+                        d.competition_status === 'open' ? submitByLine(d) : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
                   </li>
                 ))}
@@ -89,6 +96,7 @@ export default async function MySubmissionsPage() {
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted sm:hidden">
                         <StatusBadge status={s.status} />
                         <span>{s.competition_name}</span>
+                        {collectionOf(s) && <span>For {collectionOf(s)}</span>}
                         {s.reference && <span className="font-mono">{s.reference}</span>}
                         <span>{relativeTime(s.updated_at)}</span>
                       </div>
@@ -98,6 +106,7 @@ export default async function MySubmissionsPage() {
                       {s.word_count ? (
                         <p className="text-xs">{formatNumber(s.word_count)} words</p>
                       ) : null}
+                      {collectionOf(s) && <p className="text-xs">For {collectionOf(s)}</p>}
                     </Td>
                     <Td className="font-mono text-xs text-muted max-sm:hidden">
                       {s.reference ?? (s.status === 'DRAFT' ? 'Pending' : 'None')}
@@ -120,4 +129,11 @@ export default async function MySubmissionsPage() {
       )}
     </>
   );
+}
+
+/** The collection a sent entry is considered for ("Perspectives 2027", "Next collection"); null for drafts or none. */
+function collectionOf(s: SubmissionListRow): string | null {
+  if (s.status === 'DRAFT' || s.status === 'WITHDRAWN') return null;
+  const label = consideredForLabel(s, s);
+  return label === 'Next collection' ? 'the next collection' : label;
 }

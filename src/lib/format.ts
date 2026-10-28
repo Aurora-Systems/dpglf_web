@@ -117,11 +117,14 @@ export function countWords(text: string): number {
   return matches ? matches.length : 0;
 }
 
-/** Deadline copy that reads correctly whether the date is past or future. */
-export function deadlineLabel(closesAt: string | Date | null | undefined): string {
-  if (!closesAt) return 'No closing date set';
-  const d = new Date(closesAt);
-  if (Number.isNaN(d.getTime())) return 'No closing date set';
+/**
+ * Deadline copy that reads correctly whether the date is past or future. With
+ * no closing date, an open competition takes entries all year; pass its status
+ * so it says so (any other status, or none given, reads "No closing date set").
+ */
+export function deadlineLabel(closesAt: string | Date | null | undefined, status?: string): string {
+  const d = closesAt ? new Date(closesAt) : null;
+  if (!d || Number.isNaN(d.getTime())) return status === 'open' ? 'Open all year' : 'No closing date set';
   return d.getTime() < Date.now()
     ? `Closed ${formatDate(d)}`
     : `Closes ${formatDate(d)} · ${relativeTime(d)}`;

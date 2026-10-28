@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Badge, ButtonLink, Card, Eyebrow, EmptyState } from '@/components/ui';
-import { deadlineLabel, formatNumber } from '@/lib/format';
+import { collectionLine, wordRange } from '@/lib/competition';
+import { deadlineLabel } from '@/lib/format';
 import { openCompetitions } from '@/features/marketing/queries';
 
 export const metadata: Metadata = {
@@ -48,13 +49,14 @@ export default async function ProgrammesPage() {
               <dl className="mt-6 grid grid-cols-2 gap-4 text-sm">
                 <div>
                   <dt className="text-xs tracking-wider text-muted uppercase">Length</dt>
-                  <dd className="mt-1 text-forest-900">
-                    {formatNumber(c.word_min)}–{formatNumber(c.word_max)} words
-                  </dd>
+                  <dd className="mt-1 text-forest-900">{wordRange(c.word_min, c.word_max)}</dd>
                 </div>
                 <div>
                   <dt className="text-xs tracking-wider text-muted uppercase">Deadline</dt>
-                  <dd className="mt-1 text-forest-900">{deadlineLabel(c.closes_at)}</dd>
+                  <dd className="mt-1 text-forest-900">{deadlineLabel(c.closes_at, c.status)}</dd>
+                  {c.status === 'open' && collectionLine(c) && (
+                    <dd className="mt-1 text-[13px] leading-snug text-muted">{collectionLine(c)}</dd>
+                  )}
                 </div>
               </dl>
               {c.themes.length > 0 && (

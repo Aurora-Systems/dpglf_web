@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/dashboard/Shell';
 import { Alert, Badge, Card, cx } from '@/components/ui';
 import { requireUser, submissionAccess } from '@/lib/permissions';
+import { submitByLine } from '@/lib/competition';
 import { deadlineLabel, formatBytes, formatDateTime, formatNumber } from '@/lib/format';
 import { submissionDetail } from '@/features/submissions/queries';
 import { MINOR_BANDS, submissionBlockers } from '@/features/submissions/rules';
@@ -32,15 +33,23 @@ export default async function EditSubmissionPage({ params }: { params: Promise<{
   if (!submission) notFound();
   // The date this entry can actually be worked on until, as canEditSubmission
   // decides it: the later of an open reopen window and, for a draft, the close.
+  // A draft in a competition open all year (no closing time) has no end date,
+  // whatever a reopen window says.
+  const openEnded =
+    submission.status === 'DRAFT' && !submission.closes_at && submission.competition_status === 'open';
   const candidates = [
     submission.reopened_until && new Date(submission.reopened_until) > new Date() ? submission.reopened_until : null,
     submission.status === 'DRAFT' ? submission.closes_at : null,
   ].filter((d): d is string => Boolean(d));
-  const editableUntil = candidates.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0] ?? null;
+  const editableUntil = openEnded
+    ? null
+    : (candidates.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0] ?? null);
   // A submitted entry is read-only; send the writer to the status page instead.
   if (!access.edit) redirect(`/dashboard/submissions/${id}`);
 
   const blockers = submissionBlockers(submission);
+  // Year-round competitions: which Perspectives collection submitting now leads to.
+  const submitBy = submission.status === 'DRAFT' ? submitByLine(submission) : null;
   const needsConsent =
     submission.requires_guardian_consent && MINOR_BANDS.has(submission.age_band ?? '');
 
@@ -61,7 +70,8 @@ export default async function EditSubmissionPage({ params }: { params: Promise<{
         lead={
           <>
             Entering <strong className="text-forest-800">{submission.competition_name}</strong> ·{' '}
-            {deadlineLabel(submission.closes_at)}
+            {deadlineLabel(submission.closes_at, submission.competition_status)}
+            {submitBy && <span className="block text-[15px]">{submitBy}.</span>}
           </>
         }
         action={<Badge tone="neutral">Draft, not submitted</Badge>}
@@ -142,6 +152,7 @@ export default async function EditSubmissionPage({ params }: { params: Promise<{
             blockers={blockers}
             rulesVersion={submission.rules_version}
             competitionSlug={submission.competition_name}
+            collectionNote={submitBy}
           />
         </Step>
 

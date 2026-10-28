@@ -5,6 +5,7 @@ import { CountedTextarea, FileField, FormMessage, SubmitButton } from '@/compone
 import { Checkbox, Field, Input, Select } from '@/components/form';
 import { Alert, Badge } from '@/components/ui';
 import { IDLE } from '@/lib/actions';
+import { wordRange } from '@/lib/competition';
 import { MANUSCRIPT_ACCEPT, MANUSCRIPT_LIMIT } from './rules';
 import {
   requestConsentAction,
@@ -172,9 +173,7 @@ export function ManuscriptForm({
 
       <p className="text-sm text-muted">
         Word (.docx), PDF, RTF or plain text, up to 4 MB. This competition accepts{' '}
-        <strong className="text-forest-900">
-          {wordMin.toLocaleString()}–{wordMax.toLocaleString()} words
-        </strong>
+        <strong className="text-forest-900">{wordRange(wordMin, wordMax)}</strong>
         , which we check from your file.
       </p>
 
@@ -275,11 +274,14 @@ export function SubmitForm({
   blockers,
   rulesVersion,
   competitionSlug,
+  collectionNote,
 }: {
   submissionId: string;
   blockers: string[];
   rulesVersion: string;
   competitionSlug: string;
+  /** Which Perspectives collection submitting now leads to, for a year-round competition. */
+  collectionNote?: string | null;
 }) {
   const [state, action] = useActionState(submitAction, IDLE);
   const blocked = blockers.length > 0;
@@ -333,6 +335,7 @@ export function SubmitForm({
       <div className="rounded-lg bg-parchment px-4 py-3 text-[13px] leading-relaxed text-muted">
         Once submitted, your entry is locked and given a permanent reference number. You will get a
         receipt by email. You keep copyright in your story.
+        {collectionNote && <span className="mt-1.5 block font-medium text-forest-900">{collectionNote}.</span>}
       </div>
 
       <SubmitButton size="lg" variant="gold" disabled={blocked} pendingLabel="Submitting…">

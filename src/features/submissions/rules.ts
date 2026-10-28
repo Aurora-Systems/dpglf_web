@@ -15,6 +15,8 @@ export interface BlockerInput {
   age_band: string | null;
   consent_status: string | null;
   closes_at: string | null;
+  /** The competition's status: a draft cannot be sent once it is no longer 'open'. */
+  competition_status?: string | null;
   status: string;
   reopened_until: string | null;
 }
@@ -38,7 +40,7 @@ export function submissionBlockers(s: BlockerInput): string[] {
         : 'Add your parent or guardian’s details so we can request consent.',
     );
   }
-  if (!canEditSubmission(s.status, s.closes_at, s.reopened_until)) {
+  if (!canEditSubmission(s.status, s.closes_at, s.reopened_until, s.competition_status)) {
     problems.push('This competition has closed.');
   }
   return problems;

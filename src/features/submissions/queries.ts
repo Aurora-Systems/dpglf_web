@@ -8,7 +8,11 @@ export interface SubmissionListRow {
   status: SubmissionStatus;
   competition_name: string;
   competition_slug: string;
+  competition_status: string;
   closes_at: string | null;
+  collection_name: string | null;
+  collection_deadline: string | null;
+  considered_for: string | null;
   submitted_at: string | null;
   updated_at: string;
   word_count: number | null;
@@ -19,7 +23,8 @@ export async function mySubmissions(writerId: string, limit = 50): Promise<Submi
   try {
     return await query<SubmissionListRow>(
       `SELECT s.id, s.reference, s.title, s.status, s.submitted_at, s.updated_at, s.word_count,
-              c.name AS competition_name, c.slug AS competition_slug, c.closes_at
+              s.considered_for, c.name AS competition_name, c.slug AS competition_slug,
+              c.status AS competition_status, c.closes_at, c.collection_name, c.collection_deadline
          FROM submissions s
          JOIN competitions c ON c.id = s.competition_id
         WHERE s.writer_id = $1
@@ -42,7 +47,13 @@ export interface SubmissionDetail {
   competition_id: string;
   competition_name: string;
   competition_slug: string;
+  competition_status: string;
   closes_at: string | null;
+  /** The competition's current Perspectives collection and its deadline. */
+  collection_name: string | null;
+  collection_deadline: string | null;
+  /** The collection this entry is considered for, stamped on submit. */
+  considered_for: string | null;
   word_min: number;
   word_max: number;
   requires_guardian_consent: boolean;
@@ -78,7 +89,9 @@ export async function submissionDetail(id: string): Promise<SubmissionDetail | n
     return await queryOne<SubmissionDetail>(
       `SELECT s.id, s.reference, s.writer_id, u.name AS writer_name, u.email AS writer_email,
               s.competition_id, c.name AS competition_name, c.slug AS competition_slug,
-              c.closes_at, c.word_min, c.word_max, c.requires_guardian_consent, c.rules_version,
+              c.status AS competition_status, c.closes_at, c.collection_name, c.collection_deadline,
+              s.considered_for,
+              c.word_min, c.word_max, c.requires_guardian_consent, c.rules_version,
               c.blind_judging,
               s.title, s.synopsis, s.language, s.genre, s.themes, s.cultural_context, s.word_count,
               s.status, s.file_id, f.original_name AS file_name, f.size_bytes AS file_size,
@@ -216,6 +229,8 @@ export async function enterableCompetitions() {
       slug: string;
       tagline: string;
       closes_at: string | null;
+      collection_name: string | null;
+      collection_deadline: string | null;
       word_min: number;
       word_max: number;
       max_entries: number;
@@ -226,23 +241,15 @@ export async function enterableCompetitions() {
       requires_guardian_consent: boolean;
       rules_version: string;
     }>(
-      `SELECT id, name, slug, tagline, closes_at, word_min, word_max, max_entries,
+      `SELECT id, name, slug, tagline, closes_at, collection_name, collection_deadline,
+              word_min, word_max, max_entries,
               min_age, max_age, themes, languages, requires_guardian_consent, rules_version
          FROM competitions
+        -- No closing date: open all year.
         WHERE status = 'open' AND (closes_at IS NULL OR closes_at > now())
         ORDER BY closes_at ASC NULLS LAST`,
     );
   } catch {
     return [];
   }
-}
-
-/** How many entries this writer already has in a competition. */
-export async function entryCount(writerId: string, competitionId: string): Promise<number> {
-  const row = await queryOne<{ n: string }>(
-    `SELECT count(*)::text AS n FROM submissions
-      WHERE writer_id = $1 AND competition_id = $2 AND status <> 'WITHDRAWN'`,
-    [writerId, competitionId],
-  );
-  return Number(row?.n ?? 0);
 }

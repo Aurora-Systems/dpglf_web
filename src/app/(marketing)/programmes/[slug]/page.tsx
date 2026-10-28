@@ -1,7 +1,16 @@
 import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Badge, ButtonLink, Card, DescList, Eyebrow, SectionHeading } from '@/components/ui';
-import { deadlineLabel, formatDate, formatNumber } from '@/lib/format';
+import {
+  collectionSummary,
+  DEFAULT_WORD_MAX,
+  DEFAULT_WORD_MIN,
+  entriesAllowedLabel,
+  wordRange,
+} from '@/lib/competition';
+import { deadlineLabel, formatDate } from '@/lib/format';
 import { competitionBySlug } from '@/features/marketing/queries';
 
 /** Fallback copy for Tales from the Baobab before an admin has authored the record. */
@@ -46,6 +55,8 @@ export default async function ProgrammePage({ params }: Props) {
   const tagline = competition?.tagline || BAOBAB_FALLBACK.tagline;
   const themes = competition?.themes?.length ? competition.themes : BAOBAB_FALLBACK.themes;
   const isOpen = competition?.status === 'open';
+  // Where entries go: only while the competition is taking them.
+  const perspectives = competition && isOpen ? collectionSummary(competition) : null;
 
   return (
     <>
@@ -158,19 +169,34 @@ export default async function ProgrammePage({ params }: Props) {
                 [
                   'Age',
                   competition?.max_age
-                    ? `${competition.min_age ? `${competition.min_age}–` : 'Up to '}${competition.max_age}`
+                    ? `${competition.min_age ? `${competition.min_age} to ` : 'Up to '}${competition.max_age}`
                     : 'Under 18',
                 ],
                 [
                   'Length',
                   competition
-                    ? `${formatNumber(competition.word_min)}–${formatNumber(competition.word_max)} words`
-                    : '500–3,000 words',
+                    ? wordRange(competition.word_min, competition.word_max)
+                    : wordRange(DEFAULT_WORD_MIN, DEFAULT_WORD_MAX),
                 ],
                 ['Opens', competition?.opens_at ? formatDate(competition.opens_at) : 'To be announced'],
-                ['Closes', competition ? deadlineLabel(competition.closes_at) : 'To be announced'],
+                ['Closes', competition ? deadlineLabel(competition.closes_at, competition.status) : 'To be announced'],
+                ...(perspectives
+                  ? ([
+                      [
+                        'Collection',
+                        <>
+                          <Link href="/perspectives" className="underline decoration-gold-500/60 underline-offset-2">
+                            {perspectives.name}
+                          </Link>
+                          {perspectives.detail && (
+                            <span className="mt-0.5 block text-[13px] leading-snug text-muted">{perspectives.detail}</span>
+                          )}
+                        </>,
+                      ],
+                    ] as [string, ReactNode][])
+                  : []),
                 ['Results', competition?.results_at ? formatDate(competition.results_at) : 'To be announced'],
-                ['Entries allowed', competition ? String(competition.max_entries) : '1'],
+                ['Entries allowed', competition ? entriesAllowedLabel(competition.max_entries, competition) : '1'],
                 ['Languages', competition?.languages?.join(', ') || 'English'],
                 ['Judging', competition?.blind_judging === false ? 'Named' : 'Blind: judges do not see your name'],
                 [

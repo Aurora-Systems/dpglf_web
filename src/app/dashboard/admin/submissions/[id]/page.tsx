@@ -4,6 +4,7 @@ import { PageHeader } from '@/components/dashboard/Shell';
 import { StatusBadge } from '@/components/dashboard/StatusBadge';
 import { Alert, Badge, ButtonAnchor, ButtonLink, DescList, Panel } from '@/components/ui';
 import { requireStaff } from '@/lib/permissions';
+import { consideredForLabel, wordRange } from '@/lib/competition';
 import { formatBytes, formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { allowedTransitions } from '@/lib/workflow';
 import { consentForSubmission, reviewsForSubmission } from '@/features/admin/queries';
@@ -48,6 +49,7 @@ export default async function AdminSubmissionPage({ params }: { params: Promise<
   }).map((t) => ({ to: t.to, label: t.label }));
 
   const declarations = submission.declarations as Record<string, unknown>;
+  const collection = submission.status !== 'DRAFT' ? consideredForLabel(submission, submission) : null;
   const age = ageBandLabel(submission.age_band);
   const latest = events[0];
   const canAssign = submission.status === 'ELIGIBLE' || submission.status === 'ASSIGNED_FOR_JUDGING';
@@ -165,11 +167,9 @@ export default async function AdminSubmissionPage({ params }: { params: Promise<
                 ['Genre', submission.genre ?? 'Not given'],
                 ...(submission.themes?.length ? [['Themes', submission.themes.join(', ')] as [string, string]] : []),
                 ['Length', submission.word_count ? `${formatNumber(submission.word_count)} words` : 'Not counted'],
-                [
-                  'Length allowed',
-                  `${formatNumber(submission.word_min)} to ${formatNumber(submission.word_max)} words`,
-                ],
+                ['Length allowed', wordRange(submission.word_min, submission.word_max)],
                 ['Submitted', submission.submitted_at ? formatDateTime(submission.submitted_at) : 'Not yet'],
+                ...(collection ? ([['Considered for', collection]] as [string, string][]) : []),
                 ['Programme rules', submission.rules_version],
               ]}
             />

@@ -5,8 +5,14 @@ import { StatusBadge } from '@/components/dashboard/StatusBadge';
 import { Field, Input, Select } from '@/components/form';
 import { Badge, ButtonAnchor, Card, EmptyState, Panel, Table, Td, Th, buttonClass, cx } from '@/components/ui';
 import { requireStaff } from '@/lib/permissions';
+import { NEXT_COLLECTION_FILTER, consideredForLabel } from '@/lib/competition';
 import { formatDate, formatNumber } from '@/lib/format';
-import { adminCompetitions, adminSubmissionCounts, adminSubmissions } from '@/features/admin/queries';
+import {
+  adminCollections,
+  adminCompetitions,
+  adminSubmissionCounts,
+  adminSubmissions,
+} from '@/features/admin/queries';
 import { CONSENT_LABELS, STATUS_STAGES, ageBandLabel, statusLabel } from './labels';
 import { submissionTabs } from './tabs';
 
@@ -15,20 +21,29 @@ const LIMIT = 200;
 export default async function AdminSubmissionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; competition?: string; q?: string }>;
+  searchParams: Promise<{ status?: string; competition?: string; collection?: string; q?: string }>;
 }) {
   await requireStaff('/dashboard/admin/submissions');
   const sp = await searchParams;
 
-  const [rows, competitions, counts] = await Promise.all([
-    adminSubmissions({ status: sp.status, competitionId: sp.competition, q: sp.q, limit: LIMIT }),
+  const [rows, competitions, counts, collections] = await Promise.all([
+    adminSubmissions({
+      status: sp.status,
+      competitionId: sp.competition,
+      collection: sp.collection,
+      q: sp.q,
+      limit: LIMIT,
+    }),
     adminCompetitions(),
-    adminSubmissionCounts({ competitionId: sp.competition, q: sp.q }),
+    adminSubmissionCounts({ competitionId: sp.competition, collection: sp.collection, q: sp.q }),
+    adminCollections(),
   ]);
 
   const allCount = Object.values(counts).reduce((sum, c) => sum + c.n, 0);
   const competitionName = competitions.find((c) => c.id === sp.competition)?.name;
-  const filtered = Boolean(sp.status || sp.competition || sp.q);
+  const filtered = Boolean(sp.status || sp.competition || sp.collection || sp.q);
+  // The Perspectives filter and column appear once there is a collection to speak of.
+  const showCollections = collections.any || collections.names.length > 0 || Boolean(sp.collection);
 
   function filterHref(next: Record<string, string | undefined>) {
     const params = new URLSearchParams();
@@ -40,12 +55,18 @@ export default async function AdminSubmissionsPage({
   const exportParams = new URLSearchParams();
   if (sp.competition) exportParams.set('competition', sp.competition);
   if (sp.status) exportParams.set('status', sp.status);
+  if (sp.collection) exportParams.set('collection', sp.collection);
   if (sp.q) exportParams.set('q', sp.q);
   const exportQs = exportParams.toString();
 
   const showing = [
     sp.status ? statusLabel(sp.status) : null,
     competitionName ?? null,
+    sp.collection
+      ? sp.collection === NEXT_COLLECTION_FILTER
+        ? 'waiting for the next collection'
+        : `considered for ${sp.collection}`
+      : null,
     sp.q ? `matching “${sp.q}”` : null,
   ].filter(Boolean);
 
@@ -72,7 +93,12 @@ export default async function AdminSubmissionsPage({
         <Card>
           <form
             action="/dashboard/admin/submissions"
-            className="grid gap-3 p-5 sm:grid-cols-[minmax(0,1fr)_14rem_auto] sm:items-end"
+            className={cx(
+              'grid gap-3 p-5 sm:items-end',
+              showCollections
+                ? 'sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_14rem_12rem_auto]'
+                : 'sm:grid-cols-[minmax(0,1fr)_14rem_auto]',
+            )}
           >
             <Field label="Search" htmlFor="q">
               <Input id="q" name="q" type="search" defaultValue={sp.q ?? ''} placeholder="Title, reference or writer" />
@@ -87,6 +113,19 @@ export default async function AdminSubmissionsPage({
                 ))}
               </Select>
             </Field>
+            {showCollections && (
+              <Field label="Considered for" htmlFor="collection">
+                <Select id="collection" name="collection" defaultValue={sp.collection ?? ''}>
+                  <option value="">Any collection</option>
+                  {collections.names.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                  <option value={NEXT_COLLECTION_FILTER}>Next collection</option>
+                </Select>
+              </Field>
+            )}
             {/*
               Phones choose the status here instead of from the chips. From sm up
               it is hidden but still submitted, so Apply keeps the chosen status.
@@ -169,6 +208,7 @@ export default async function AdminSubmissionsPage({
                 <tr>
                   <Th>Entry</Th>
                   <Th className="hidden md:table-cell">Writer</Th>
+                  {showCollections && <Th className="hidden lg:table-cell">Considered for</Th>}
                   <Th className="hidden xl:table-cell">Consent</Th>
                   <Th className="hidden xl:table-cell">Judging</Th>
                   <Th className="hidden md:table-cell">Score</Th>
@@ -184,6 +224,7 @@ export default async function AdminSubmissionsPage({
                     : 'Consent not needed';
                   const judgingText =
                     row.assigned === 0 ? 'No judges' : `${row.completed} of ${row.assigned} scored`;
+                  const collection = consideredForLabel(row, row);
                   return (
                     <tr key={row.id}>
                       <Td className="min-w-0">
@@ -196,6 +237,11 @@ export default async function AdminSubmissionsPage({
                         <p className="font-mono text-[11px] text-muted wrap-anywhere">
                           {row.reference ?? 'No reference'} · {row.competition_name}
                         </p>
+                        {showCollections && collection && (
+                          <p className="mt-0.5 text-xs text-muted lg:hidden">
+                            {row.considered_for ? `For ${collection}` : 'Waiting for the next collection'}
+                          </p>
+                        )}
                         <p className="mt-1 text-xs text-forest-800 md:hidden">
                           {row.writer_name}
                           <span className="text-muted">{age ? ` · ${age}` : ''}</span>
@@ -225,6 +271,15 @@ export default async function AdminSubmissionsPage({
                           {row.word_count ? ` · ${formatNumber(row.word_count)} words` : ''}
                         </p>
                       </Td>
+                      {showCollections && (
+                        <Td className="hidden lg:table-cell">
+                          {collection ? (
+                            <span className={row.considered_for ? 'text-forest-800' : 'text-gold-700'}>{collection}</span>
+                          ) : (
+                            <span className="text-xs text-muted">None</span>
+                          )}
+                        </Td>
+                      )}
                       <Td className="hidden xl:table-cell">
                         {row.consent_status ? (
                           <Badge tone={row.consent_status === 'granted' ? 'good' : 'bad'}>

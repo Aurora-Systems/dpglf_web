@@ -26,14 +26,20 @@ export function isSuperAdmin(user: SessionUser | null): boolean {
 /**
  * A submission is editable only while it is a draft and the competition is
  * open — unless an admin has explicitly reopened it for this writer.
+ *
+ * Open means the competition's status is 'open' and its closing time, if it
+ * has one, is still ahead. With no closing time the competition takes entries
+ * all year, so its status is the only thing that closes it.
  */
 export function canEditSubmission(
   status: string,
   closesAt: string | Date | null,
   reopenedUntil: string | Date | null,
+  competitionStatus?: string | null,
 ): boolean {
   if (reopenedUntil && new Date(reopenedUntil) > new Date()) return true;
   if (status !== 'DRAFT') return false;
+  if (competitionStatus != null && competitionStatus !== 'open') return false;
   if (!closesAt) return true;
   return new Date(closesAt) > new Date();
 }
