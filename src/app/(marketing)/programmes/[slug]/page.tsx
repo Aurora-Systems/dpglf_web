@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Badge, ButtonLink, Card, DescList, Eyebrow, SectionHeading } from '@/components/ui';
 import {
+  ageRange,
   collectionSummary,
   DEFAULT_WORD_MAX,
   DEFAULT_WORD_MIN,
@@ -17,7 +18,7 @@ import { competitionBySlug } from '@/features/marketing/queries';
 const BAOBAB_FALLBACK = {
   name: 'Tales from the Baobab',
   tagline:
-    'An annual Afrocentric short story competition for writers under eighteen, from Zimbabwe, across Africa and the global African diaspora.',
+    'An annual Afrocentric short story competition for writers of all ages, from Zimbabwe, across Africa and the global African diaspora.',
   themes: [
     'African history',
     'Cultural heritage',
@@ -166,12 +167,7 @@ export default async function ProgrammePage({ params }: Props) {
             <DescList
               rows={[
                 ['Status', competition ? (isOpen ? 'Open for entries' : competition.status) : 'Announced soon'],
-                [
-                  'Age',
-                  competition?.max_age
-                    ? `${competition.min_age ? `${competition.min_age} to ` : 'Up to '}${competition.max_age}`
-                    : 'Under 18',
-                ],
+                ['Age', ageRange(competition?.min_age, competition?.max_age)],
                 [
                   'Length',
                   competition
@@ -199,10 +195,16 @@ export default async function ProgrammePage({ params }: Props) {
                 ['Entries allowed', competition ? entriesAllowedLabel(competition.max_entries, competition) : '1'],
                 ['Languages', competition?.languages?.join(', ') || 'English'],
                 ['Judging', competition?.blind_judging === false ? 'Named' : 'Blind: judges do not see your name'],
-                [
-                  'Guardian consent',
-                  competition?.requires_guardian_consent === false ? 'Not required' : 'Required for under-18 entrants',
-                ],
+                ...((competition?.min_age ?? 0) < 18
+                  ? ([
+                      [
+                        'Under 18s',
+                        competition?.requires_guardian_consent === false
+                          ? 'No reference needed'
+                          : 'Need a reference: a parent or guardian we can call or email to approve the story',
+                      ],
+                    ] as [string, ReactNode][])
+                  : []),
                 ['Formats', '.docx, PDF, RTF or plain text, up to 4 MB'],
               ]}
             />

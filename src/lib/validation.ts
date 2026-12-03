@@ -11,6 +11,8 @@ const email = z.string().trim().toLowerCase().email('Enter a valid email address
 const name = z.string().trim().min(1, 'Required').max(120);
 const optionalText = (max: number) => z.string().trim().max(max).optional().default('');
 
+const ageBand = z.enum(['under_13', '13_15', '16_17', '18_24', '25_plus'], { message: 'Choose an age group' });
+
 export const passwordSchema = z
   .string()
   .min(10, 'Use at least 10 characters')
@@ -21,10 +23,13 @@ export const signupSchema = z.object({
   email,
   password: passwordSchema,
   // Drives whether guardian consent is required before an entry can be judged.
-  ageBand: z.enum(['under_13', '13_15', '16_17', '18_24', '25_plus']),
+  ageBand,
   country: z.string().trim().max(80).optional().default(''),
   acceptTerms: z.literal(true, { message: 'You must accept the terms to continue' }),
 });
+
+/** Staff correcting the age group on someone's account. */
+export const ageBandSchema = z.object({ userId: z.string().uuid(), ageBand });
 
 export const loginSchema = z.object({
   email,
@@ -74,12 +79,32 @@ export const declarationsSchema = z.object({
   acceptsRules: z.literal(true, { message: 'You must accept the competition rules' }),
 });
 
-export const guardianConsentSchema = z.object({
-  guardianName: name,
-  guardianEmail: email,
-  guardianPhone: z.string().trim().max(40).optional().default(''),
-  relationship: z.string().trim().min(2, 'Required').max(60),
-});
+/** A young writer's reference: a phone number, an email address, or both. */
+export const guardianConsentSchema = z
+  .object({
+    guardianName: name,
+    guardianEmail: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(254)
+      .refine((v) => v === '' || email.safeParse(v).success, 'Enter a valid email address'),
+    guardianPhone: z
+      .string()
+      .trim()
+      .max(40)
+      .refine((v) => v === '' || (/^\+?[\d\s().-]+$/.test(v) && isPhone(v)), 'Enter a valid phone number'),
+    relationship: z.string().trim().min(2, 'Required').max(60),
+  })
+  .refine((d) => d.guardianEmail !== '' || d.guardianPhone !== '', {
+    message: 'Give a phone number or an email address',
+    path: ['guardianPhone'],
+  });
+
+function isPhone(v: string): boolean {
+  const digits = v.replace(/\D/g, '').length;
+  return digits >= 7 && digits <= 15;
+}
 
 // ---- judging -------------------------------------------------------------------
 

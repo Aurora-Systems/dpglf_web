@@ -6,7 +6,20 @@ import { Alert } from '@/components/ui';
 import { IDLE } from '@/lib/actions';
 import { decideConsentAction } from './actions';
 
-export function ConsentDecision({ token, alreadyGranted }: { token: string; alreadyGranted: boolean }) {
+const DECLINE_WARNING: Record<string, string> = {
+  PUBLISHED: 'The story is already published, so this does not take it down. Record your answer?',
+  WITHDRAWN: 'The entry is already withdrawn. Record your answer?',
+};
+
+export function ConsentDecision({
+  token,
+  alreadyGranted,
+  entryStatus,
+}: {
+  token: string;
+  alreadyGranted: boolean;
+  entryStatus: string | null;
+}) {
   const [state, action] = useActionState(decideConsentAction, IDLE);
 
   if (state.ok) {
@@ -41,7 +54,8 @@ export function ConsentDecision({ token, alreadyGranted }: { token: string; alre
           onClick={(e) => {
             if (
               !window.confirm(
-                'Declining withdraws this entry from the competition. Are you sure?',
+                DECLINE_WARNING[entryStatus ?? ''] ??
+                  'Declining withdraws this entry from the competition. Are you sure?',
               )
             ) {
               e.preventDefault();

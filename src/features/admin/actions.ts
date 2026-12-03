@@ -5,14 +5,18 @@ import { RedirectType, redirect } from 'next/navigation';
 import { audit } from '@/lib/audit';
 import { clientIp, getSessionUser, revokeAllRefreshTokens } from '@/lib/auth';
 import { DEFAULT_WORD_MAX, DEFAULT_WORD_MIN, WAITING_SQL } from '@/lib/competition';
+import { CONSENT_GATE_MESSAGE, CONSENT_WAITING_STATUSES, consentOutstandingSql, isAdultBand } from '@/lib/consent';
+import { dropUnsentRequests } from '@/features/consent/request';
 import { query, queryOne, tx } from '@/lib/db';
+import { abs, templates } from '@/lib/email';
 import { slugify } from '@/lib/format';
 import { isStaff, isSuperAdmin } from '@/lib/access';
 import { articleToHtml, sanitizeRichText, textToHtml } from '@/lib/richtext';
 import { pruneRateLimits } from '@/lib/ratelimit';
-import { recentlyTriedCount, retryUnsentNotifications } from '@/lib/notify';
+import { notify, recentlyTriedCount, retryUnsentNotifications } from '@/lib/notify';
 import { IMAGE_MAX_BYTES, IMAGE_TYPES, UploadError, discardFile, storeFile } from '@/lib/files';
 import {
+  ageBandSchema,
   archiveMetaSchema,
   competitionSchema,
   rightsSchema,
@@ -25,6 +29,7 @@ import {
   enqueueStoryForEmoworld,
   withdrawStoryFromEmoworld,
 } from '@/features/emoworld/sync';
+import { holdForConsent } from '@/features/workflow/transition';
 import { isRole, type Role } from '@/lib/roles';
 
 /** Staff-only mutations. Every one of them audits. */
@@ -348,9 +353,11 @@ export async function createStoryAction(_prev: ActionState, form: FormData): Pro
     cultural_context: string;
     country: string | null;
     age_band: string | null;
+    consent_outstanding: boolean;
   }>(
     `SELECT s.id, s.title, s.synopsis, s.language, s.genre, s.themes, s.word_count, s.writer_id,
-            s.cultural_context, p.country, p.age_band
+            s.cultural_context, p.country, p.age_band,
+            ${consentOutstandingSql('s.id')} AS consent_outstanding
        FROM submissions s
        LEFT JOIN profiles p ON p.user_id = s.writer_id
       WHERE s.id = $1`,
@@ -362,6 +369,8 @@ export async function createStoryAction(_prev: ActionState, form: FormData): Pro
     submissionId,
   ]);
   if (existing) redirect(`/dashboard/admin/stories/${existing.id}`);
+  // A story record is how an entry reaches the archive and Emoworld.
+  if (submission.consent_outstanding) return fail(CONSENT_GATE_MESSAGE);
 
   // Latest revision wins — an editor should start from the newest draft.
   const latest = await queryOne<{ extracted_text: string | null }>(
@@ -443,6 +452,17 @@ export async function saveStoryAction(_prev: ActionState, form: FormData): Promi
   const storyId = str(form, 'storyId');
   const title = str(form, 'title');
   if (!title) return fail('A story needs a title.');
+
+  // Setting a story live does not move its entry, so the consent check every
+  // move makes is repeated here. An entry already PUBLISHED keeps its page.
+  if (['approved', 'published', 'archived'].includes(str(form, 'status'))) {
+    const held = await queryOne(
+      `SELECT 1 FROM stories st JOIN submissions s ON s.id = st.submission_id
+        WHERE st.id = $1 AND s.status <> 'PUBLISHED' AND ${consentOutstandingSql('s.id')}`,
+      [storyId],
+    );
+    if (held) return fail(CONSENT_GATE_MESSAGE);
+  }
 
   await query(
     `UPDATE stories
@@ -803,6 +823,93 @@ export async function setUserStatusAction(_prev: ActionState, form: FormData): P
   return ok(status === 'suspended' ? 'Account suspended and signed out.' : 'Account reactivated.');
 }
 
+/**
+ * Correct the age group on someone's account. Writers ask the Foundation for
+ * this rather than change it themselves, because the age group decides whether
+ * a parent or guardian has to consent. An entry that turns out to need consent it does not
+ * have goes back behind the gate in the same transaction.
+ */
+export async function setAgeBandAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const guard = await staff();
+  if ('error' in guard) return guard.error;
+
+  const parsed = ageBandSchema.safeParse({ userId: str(form, 'userId'), ageBand: str(form, 'ageBand') });
+  if (!parsed.success) return invalid(parsed.error);
+  const { userId, ageBand } = parsed.data;
+
+  const before = await queryOne<{ age_band: string | null }>(`SELECT age_band FROM profiles WHERE user_id = $1`, [
+    userId,
+  ]);
+  if (!before) return fail('That person has no profile yet.');
+  if (before.age_band === ageBand) return ok('That is already their age group.');
+
+  const held: string[] = [];
+  const published: string[] = [];
+  await tx(async (q) => {
+    await q(`UPDATE profiles SET age_band = $2, updated_at = now() WHERE user_id = $1`, [userId, ageBand]);
+    const entries = await q<{ id: string }>(`SELECT id FROM submissions WHERE writer_id = $1 ORDER BY id`, [userId]);
+    for (const { id } of entries) {
+      const result = await holdForConsent(q, id, guard.user.userId);
+      if (result === 'held') held.push(id);
+      if (result === 'published') published.push(id);
+      // No reference has a say in an adult's entry, so none is asked.
+      if (isAdultBand(ageBand)) await dropUnsentRequests(q, id);
+    }
+  });
+  await audit({
+    actorId: guard.user.userId,
+    action: 'user.age_band_updated',
+    entityType: 'user',
+    entityId: userId,
+    metadata: { from: before.age_band, to: ageBand, ...(held.length ? { held } : {}) },
+  });
+
+  // Entries sent in with nobody asked yet: the writer has to name a guardian.
+  const toAsk = await query<{ id: string; title: string; name: string; email: string }>(
+    `SELECT s.id, s.title, u.name, u.email
+       FROM submissions s
+       JOIN users u ON u.id = s.writer_id
+       LEFT JOIN guardian_consents gc ON gc.id = s.consent_id
+      WHERE s.writer_id = $1 AND s.status = ANY($2::text[])
+        AND gc.status IS DISTINCT FROM 'pending'
+        AND ${consentOutstandingSql('s.id')}`,
+    [userId, CONSENT_WAITING_STATUSES],
+  );
+  for (const entry of toAsk) {
+    const t = templates.consentNeeded({
+      name: entry.name,
+      title: entry.title,
+      link: abs(`/dashboard/submissions/${entry.id}`),
+    });
+    await notify({
+      userId,
+      toEmail: entry.email,
+      type: 'guardian_consent_needed',
+      subject: t.subject,
+      html: t.html,
+      dedupeKey: `consent_needed:${entry.id}:${Date.now()}`,
+    });
+  }
+
+  revalidatePath(`/dashboard/admin/users/${userId}`);
+  revalidatePath('/dashboard/admin/submissions');
+  revalidatePath('/archive');
+  return ok(
+    [
+      'Age group updated.',
+      held.length
+        ? `${held.length} ${held.length === 1 ? 'entry was' : 'entries were'} moved back to the eligibility check until a reference approves.`
+        : null,
+      toAsk.length ? 'We emailed the writer to add a reference.' : null,
+      published.length
+        ? `${published.length} published ${published.length === 1 ? 'story has' : 'stories have'} no parent or guardian’s approval. Any copy on Emoworld is being taken back, but the archive page is still up: please decide whether to take it down.`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(' '),
+  );
+}
+
 // ---- inquiries & messages -------------------------------------------------------------------
 
 export async function updateInquiryAction(_prev: ActionState, form: FormData): Promise<ActionState> {
@@ -1034,7 +1141,7 @@ export async function enqueueStoryAction(_prev: ActionState, form: FormData): Pr
   const queued = await enqueueStoryForEmoworld(storyId);
   if (queued === 'not_sendable') {
     return fail(
-      'Nothing was queued. The story or its entry has been withdrawn, or a guardian withdrew consent.',
+      'Nothing was queued. The story or its entry has been withdrawn, or a guardian has not given consent.',
     );
   }
   if (queued === 'unchanged') return fail('Nothing was queued. The story is already waiting or sent.');

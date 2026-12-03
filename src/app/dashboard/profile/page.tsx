@@ -81,7 +81,8 @@ export default async function ProfilePage() {
             </div>
           </dl>
           <p className="mt-4 text-[13px] text-muted">
-            To change your email address or have your data removed, contact the Foundation.
+            To correct your age group, change your email address or have your data removed, contact the
+            Foundation.
           </p>
         </Card>
       </div>

@@ -4,6 +4,7 @@ import type { SessionUser } from './session';
 import { queryOne } from './db';
 import { STAFF_ROLES, type Role } from './roles';
 import { canEditSubmission, hasRole, isStaff } from './access';
+import { consentOutstandingSql } from './consent';
 
 /**
  * Server-side authorisation.
@@ -114,11 +115,15 @@ export async function submissionAccess(
                  AND ra.status IN ('assigned', 'in_progress', 'completed')
                  -- a withdrawn entry is out of the competition, scored or not
                  AND s.status <> 'WITHDRAWN'
+                 -- nor does anyone outside the Foundation read an under-18's
+                 -- entry while its guardian's consent is missing
+                 AND NOT ${consentOutstandingSql('s.id')}
             ) AS is_assigned_judge,
             EXISTS (
               SELECT 1 FROM mentorships m
                WHERE m.submission_id = s.id AND m.mentor_id = $2
                  AND m.status IN ('active', 'paused', 'completed')
+                 AND NOT ${consentOutstandingSql('s.id')}
             ) AS is_mentor
        FROM submissions s
        JOIN competitions c ON c.id = s.competition_id

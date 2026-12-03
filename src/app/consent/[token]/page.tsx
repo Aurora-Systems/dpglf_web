@@ -3,11 +3,12 @@ import Link from 'next/link';
 import { Alert, Badge, Card, DescList } from '@/components/ui';
 import { Logo } from '@/components/site/Logo';
 import { SITE } from '@/lib/brand';
+import { CONSENT_POINTS, isAdultBand } from '@/lib/consent';
 import { formatDate } from '@/lib/format';
 import { ConsentDecision } from '@/features/consent/ConsentDecision';
 import { consentByToken } from '@/features/consent/actions';
 
-export const metadata: Metadata = { title: 'Guardian consent', robots: { index: false } };
+export const metadata: Metadata = { title: 'Approval for a young writer', robots: { index: false } };
 
 /**
  * Public, token-addressed page. The guardian has no account — the link in their
@@ -38,17 +39,47 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
               .
             </p>
           </Card>
+        ) : !record.submission_id ? (
+          <Card className="p-8">
+            <h1 className="font-display text-2xl font-semibold text-forest-900">
+              This request has been replaced
+            </h1>
+            <p className="mt-3 text-sm leading-relaxed text-muted">
+              The writer has changed their reference’s details since this email, so there is nothing to
+              do here. If you are still their reference, we will email or call you. If you have a
+              question,{' '}
+              <Link href="/contact" className="text-gold-700 underline">
+                contact us
+              </Link>
+              .
+            </p>
+          </Card>
+        ) : isAdultBand(record.writer_age_band) ? (
+          <Card className="p-8">
+            <h1 className="font-display text-2xl font-semibold text-forest-900">
+              Consent is no longer needed
+            </h1>
+            <p className="mt-3 text-sm leading-relaxed text-muted">
+              This entry does not need a guardian’s consent any more, so there is nothing to do here.
+              If that looks wrong, please{' '}
+              <Link href="/contact" className="text-gold-700 underline">
+                contact the Foundation
+              </Link>
+              .
+            </p>
+          </Card>
         ) : (
           <>
-            <p className="eyebrow text-gold-700">Guardian consent</p>
+            <p className="eyebrow text-gold-700">Approval for a young writer</p>
             <h1 className="font-display mt-3 text-3xl leading-tight font-semibold text-forest-900">
               {record.writer_name} would like to enter{' '}
               {record.competition_name ?? 'a Foundation programme'}
             </h1>
             <p className="mt-4 leading-relaxed text-muted">
-              Hello {record.guardian_name}. Because {record.writer_name.split(' ')[0]} is under
-              eighteen, the {SITE.shortName} needs your consent before their story can be
-              considered. Please read what this covers, then choose below.
+              Hello {record.guardian_name}. {record.writer_name.split(' ')[0]} gave your name as their
+              reference. Because they are under eighteen, the {SITE.shortName} needs your consent
+              before their story can be considered.
+              {!record.staff_no && ' Please read what this covers, then choose below.'}
             </p>
 
             {record.status === 'granted' && (
@@ -61,9 +92,20 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
             {record.status === 'revoked' && (
               <div className="mt-6">
                 <Alert tone="warning" title="Consent was declined or withdrawn">
-                  {record.submission_status === 'WITHDRAWN'
-                    ? 'The entry has been withdrawn. If that was a mistake, you can give consent below, then ask the writer to contact the Foundation to have the entry restored.'
-                    : 'You can give consent below if that was a mistake.'}
+                  {record.staff_no ? (
+                    <>
+                      The Foundation has recorded that you do not approve this entry. If that is wrong or
+                      has changed, please{' '}
+                      <Link href="/contact" className="underline">
+                        contact us
+                      </Link>
+                      .
+                    </>
+                  ) : record.submission_status === 'WITHDRAWN' ? (
+                    'The entry has been withdrawn. If that was a mistake, you can give consent below, then ask the writer to contact the Foundation to have the entry restored.'
+                  ) : (
+                    'You can give consent below if that was a mistake.'
+                  )}
                 </Alert>
               </div>
             )}
@@ -88,14 +130,7 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
                 What you are consenting to
               </h2>
               <ul className="mt-3 space-y-2.5 text-sm leading-relaxed text-muted">
-                {[
-                  'That this young person may enter their own original story into the programme named above.',
-                  'That the Foundation may store the story privately and share it with the programme’s judges, mentors and editors, and nobody else.',
-                  'That the Foundation may contact you and the writer by email about the entry.',
-                  'That if the story is selected, the Foundation will seek separate, specific consent before publishing it or making it public.',
-                  'That the writer keeps copyright in their story. Entering does not transfer ownership.',
-                  'That you can withdraw this consent at any time, which removes the entry from consideration.',
-                ].map((line) => (
+                {CONSENT_POINTS.map((line) => (
                   <li key={line} className="flex gap-3">
                     <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rotate-45 bg-gold-500" />
                     {line}
@@ -103,8 +138,8 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
                 ))}
               </ul>
               <p className="mt-4 text-[13px] text-muted">
-                We record your name, email, relationship to the writer, the time you responded and
-                the address you responded from. See the{' '}
+                We record your name, contact details, relationship to the writer, the time you
+                responded and the address you responded from. See the{' '}
                 <Link href="/policies/child-safeguarding" className="text-gold-700 underline">
                   child safeguarding policy
                 </Link>{' '}
@@ -116,9 +151,15 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
               </p>
             </Card>
 
-            <div className="mt-8">
-              <ConsentDecision token={token} alreadyGranted={record.status === 'granted'} />
-            </div>
+            {!record.staff_no && (
+              <div className="mt-8">
+                <ConsentDecision
+                  token={token}
+                  alreadyGranted={record.status === 'granted'}
+                  entryStatus={record.submission_status}
+                />
+              </div>
+            )}
           </>
         )}
       </main>

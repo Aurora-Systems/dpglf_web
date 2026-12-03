@@ -122,7 +122,7 @@ export default async function JudgeAssignmentPage({
             <ul className="mt-2 space-y-2 text-[13px] leading-relaxed text-muted">
               <li>Score against the rubric, not against the rest of the field.</li>
               <li>Comment on the writing, not the writer.</li>
-              <li>These are young writers. Be honest, and be kind.</li>
+              <li>Many of these writers are young. Be honest, and be kind.</li>
               <li>Declare a conflict rather than scoring an entry you recognise.</li>
             </ul>
           </Card>

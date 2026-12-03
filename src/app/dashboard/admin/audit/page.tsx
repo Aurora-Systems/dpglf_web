@@ -15,16 +15,16 @@ const ENTITY_FILTERS: { value: string; label: string }[] = [
   { value: 'story', label: 'Stories' },
   { value: 'user', label: 'People' },
   { value: 'competition', label: 'Competitions' },
-  { value: 'guardian_consent', label: 'Guardian consent' },
+  { value: 'guardian_consent', label: 'Reference approval' },
   { value: 'news_post', label: 'News' },
   { value: 'file', label: 'Files' },
   { value: 'setting', label: 'Settings' },
 ];
 
-/** Guardians act without an account; "A guardian gave guardian consent" would say it twice. */
+/** References act without an account, so the activity names them by what they are. */
 const GUARDIAN_VERBS: Record<string, string> = {
-  'consent.granted': 'gave consent',
-  'consent.revoked': 'withdrew consent',
+  'consent.granted': 'approved an entry',
+  'consent.revoked': 'refused or withdrew approval for an entry',
 };
 
 export default async function AdminAuditPage({
@@ -102,7 +102,7 @@ export default async function AdminAuditPage({
                     const actor = aboutPerson
                       ? e.entity_label!
                       : byGuardian
-                        ? 'A guardian'
+                        ? 'A reference'
                         : e.actor_name || e.actor_email || 'System';
                     const actorHref = e.actor_id
                       ? `/dashboard/admin/users/${e.actor_id}`

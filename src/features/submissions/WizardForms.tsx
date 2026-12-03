@@ -6,6 +6,7 @@ import { Checkbox, Field, Input, Select } from '@/components/form';
 import { Alert, Badge } from '@/components/ui';
 import { IDLE } from '@/lib/actions';
 import { wordRange } from '@/lib/competition';
+import { referenceContact, type Reference } from '@/lib/consent';
 import { MANUSCRIPT_ACCEPT, MANUSCRIPT_LIMIT } from './rules';
 import {
   requestConsentAction,
@@ -200,69 +201,130 @@ export function ManuscriptForm({
   );
 }
 
-// ---- step: guardian consent ----------------------------------------------------------
+// ---- step: a young writer's reference ----------------------------------------------------------
 
 export function ConsentForm({
   submissionId,
   consentStatus,
-  guardianEmail,
+  guardian,
+  sent = false,
 }: {
   submissionId: string;
   consentStatus: string | null;
-  guardianEmail: string | null;
+  guardian: Reference;
+  /** The entry has been sent in, so all that is left is the reference's answer. */
+  sent?: boolean;
 }) {
   const [state, action] = useActionState(requestConsentAction, IDLE);
 
+  if (consentStatus === 'granted') {
+    return (
+      <Alert tone="success" title="Approved">
+        {guardian.name} has approved this entry.
+      </Alert>
+    );
+  }
+
+  const pending = consentStatus === 'pending';
+  // A refused request keeps what was typed. Otherwise the fields show who was
+  // last asked; the key remounts them when either changes.
+  const typed = state.data?.typed as Record<'guardianName' | 'guardianEmail' | 'guardianPhone' | 'relationship', string> | undefined;
+  const form = (
+    <form key={JSON.stringify(typed ?? [guardian.name, guardian.email, guardian.phone, consentStatus])} action={action} className="space-y-5">
+      <input type="hidden" name="submissionId" value={submissionId} />
+
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field
+          label="Their full name"
+          htmlFor="guardianName"
+          required
+          error={state.errors?.guardianName}
+          hint="Your parent or guardian."
+        >
+          <Input
+            id="guardianName"
+            name="guardianName"
+            required
+            maxLength={120}
+            defaultValue={typed?.guardianName ?? guardian.name ?? ''}
+          />
+        </Field>
+        <Field label="They are your" htmlFor="relationship" required error={state.errors?.relationship}>
+          <Input
+            id="relationship"
+            name="relationship"
+            required
+            placeholder="Mother, father, guardian…"
+            maxLength={60}
+            defaultValue={typed?.relationship ?? guardian.relationship ?? ''}
+          />
+        </Field>
+      </div>
+
+      <p className="text-sm font-medium text-forest-900">Give a phone number, an email address, or both.</p>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field
+          label="Their phone number"
+          htmlFor="guardianPhone"
+          error={state.errors?.guardianPhone}
+          hint="We call them. Include the country code, such as +263."
+        >
+          <Input
+            id="guardianPhone"
+            name="guardianPhone"
+            type="tel"
+            maxLength={40}
+            defaultValue={typed?.guardianPhone ?? guardian.phone ?? ''}
+          />
+        </Field>
+        <Field
+          label="Their email address"
+          htmlFor="guardianEmail"
+          error={state.errors?.guardianEmail}
+          hint="We send them a link to approve."
+        >
+          <Input
+            id="guardianEmail"
+            name="guardianEmail"
+            type="email"
+            defaultValue={typed?.guardianEmail ?? guardian.email ?? ''}
+          />
+        </Field>
+      </div>
+
+      <SubmitButton pendingLabel="Saving…" variant={pending ? 'outline' : 'primary'}>
+        {pending ? (guardian.email ? 'Save and email them again' : 'Save changes') : 'Save my reference'}
+      </SubmitButton>
+    </form>
+  );
+
   return (
     <div className="space-y-4">
-      {consentStatus === 'granted' && (
-        <Alert tone="success" title="Consent given">
-          {guardianEmail} has given consent for this entry.
-        </Alert>
-      )}
-      {consentStatus === 'pending' && (
-        <Alert tone="warning" title="Waiting for your guardian">
-          We emailed {guardianEmail}. Ask them to check their inbox, including the spam folder.
-        </Alert>
-      )}
       {consentStatus === 'revoked' && (
-        <Alert tone="error" title="Consent was declined">
-          Send the request again below if this was a mistake.
+        <Alert tone="error" title="Your reference did not approve this entry">
+          Talk to them first. Then save their details again, or choose someone else.
         </Alert>
       )}
+      {pending && (
+        <Alert tone="info" title={`Your reference: ${guardian.name}`}>
+          {referenceContact(guardian)}{' '}
+          {sent
+            ? `Their answer will show here.${guardian.email ? ' Ask them to check their inbox and spam folder.' : ''}`
+            : 'You do not have to wait: carry on and submit your story below.'}
+        </Alert>
+      )}
+      <FormMessage state={state} />
 
-      <form action={action} className="space-y-5">
-        {state.message && <Alert tone={state.ok ? 'success' : 'error'}>{state.message}</Alert>}
-        <input type="hidden" name="submissionId" value={submissionId} />
-
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Guardian’s name" htmlFor="guardianName" required error={state.errors?.guardianName}>
-            <Input id="guardianName" name="guardianName" required maxLength={120} />
-          </Field>
-          <Field
-            label="Guardian’s email"
-            htmlFor="guardianEmail"
-            required
-            error={state.errors?.guardianEmail}
-            hint="We send the consent link here."
-          >
-            <Input id="guardianEmail" name="guardianEmail" type="email" required />
-          </Field>
-        </div>
-
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="They are your" htmlFor="relationship" required error={state.errors?.relationship}>
-            <Input id="relationship" name="relationship" required placeholder="Mother, father, guardian…" maxLength={60} />
-          </Field>
-          <Field label="Phone (optional)" htmlFor="guardianPhone">
-            <Input id="guardianPhone" name="guardianPhone" type="tel" maxLength={40} />
-          </Field>
-        </div>
-
-        <SubmitButton pendingLabel="Sending…" variant={consentStatus ? 'outline' : 'primary'}>
-          {consentStatus ? 'Send the request again' : 'Send consent request'}
-        </SubmitButton>
-      </form>
+      {pending ? (
+        <details className="rounded-lg border border-line px-4 py-3" open={state.ok === false}>
+          <summary className="cursor-pointer text-sm font-medium text-forest-900">
+            Change my reference{guardian.email ? ', or email them again' : ''}
+          </summary>
+          <div className="mt-4">{form}</div>
+        </details>
+      ) : (
+        form
+      )}
     </div>
   );
 }
@@ -275,6 +337,7 @@ export function SubmitForm({
   rulesVersion,
   competitionSlug,
   collectionNote,
+  waitingForGuardian = false,
 }: {
   submissionId: string;
   blockers: string[];
@@ -282,6 +345,8 @@ export function SubmitForm({
   competitionSlug: string;
   /** Which Perspectives collection submitting now leads to, for a year-round competition. */
   collectionNote?: string | null;
+  /** The reference has been given and has not answered; the entry can still be sent in. */
+  waitingForGuardian?: boolean;
 }) {
   const [state, action] = useActionState(submitAction, IDLE);
   const blocked = blockers.length > 0;
@@ -336,6 +401,11 @@ export function SubmitForm({
         Once submitted, your entry is locked and given a permanent reference number. You will get a
         receipt by email. You keep copyright in your story.
         {collectionNote && <span className="mt-1.5 block font-medium text-forest-900">{collectionNote}.</span>}
+        {waitingForGuardian && (
+          <span className="mt-1.5 block font-medium text-forest-900">
+            You can submit now. Judges will only see your story once your reference approves it.
+          </span>
+        )}
       </div>
 
       <SubmitButton size="lg" variant="gold" disabled={blocked} pendingLabel="Submitting…">

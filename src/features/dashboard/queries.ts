@@ -1,3 +1,4 @@
+import { AWAITING_APPROVAL_SQL } from '@/lib/consent';
 import { isDbConfigured, queryOne, query } from '@/lib/db';
 import type { SessionUser } from '@/lib/auth';
 import { hasRole, isStaff } from '@/lib/permissions';
@@ -151,7 +152,7 @@ export interface AdminAttention {
   submitted: number;
   /** Entries part-way through an eligibility check. */
   eligibilityReview: number;
-  /** Live entries whose guardian has not yet given consent. */
+  /** Live entries whose reference has not yet approved them. */
   consentsPending: number;
   /** Judging assignments still open after their due date. */
   overdueReviews: number;
@@ -184,10 +185,7 @@ export async function adminAttention(): Promise<AdminAttention | null> {
       `SELECT
         (SELECT count(*) FROM submissions WHERE status = 'SUBMITTED') AS submitted,
         (SELECT count(*) FROM submissions WHERE status = 'ELIGIBILITY_REVIEW') AS eligibility_review,
-        (SELECT count(*) FROM submissions s
-           JOIN guardian_consents gc ON gc.id = s.consent_id
-          WHERE gc.status = 'pending'
-            AND s.status NOT IN ('DRAFT','WITHDRAWN','INELIGIBLE','NOT_SELECTED')) AS consents_pending,
+        (SELECT count(*) FROM submissions s WHERE ${AWAITING_APPROVAL_SQL}) AS consents_pending,
         (SELECT count(*) FROM review_assignments
           WHERE status IN ('assigned','in_progress') AND due_at < now()) AS overdue_reviews,
         -- No closing date means open all year, never past it.

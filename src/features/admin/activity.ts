@@ -11,6 +11,8 @@ const LABELS: Record<string, string> = {
   'user.password_reset': 'reset their password',
   'user.password_set': 'had their password set from the terminal',
   'user.roles_updated': "changed someone's roles",
+  'user.age_band_updated': "corrected someone's age group",
+  'user.email_changed': "changed someone's email address",
   'user.suspended': 'suspended an account',
   'user.active': 'reactivated an account',
   'user.deleted': 'deleted an account',
@@ -30,9 +32,11 @@ const LABELS: Record<string, string> = {
   'submission.note_updated': 'updated an eligibility note',
   'export.submissions': 'exported the submissions list',
 
-  'consent.requested': 'asked a guardian for consent',
-  'consent.granted': 'gave guardian consent',
-  'consent.revoked': 'withdrew guardian consent',
+  'consent.requested': 'gave a reference for their entry',
+  'consent.granted': 'approved an entry as its reference',
+  'consent.revoked': 'refused or withdrew approval for an entry',
+  'consent.recorded_granted': 'recorded that a reference approved an entry',
+  'consent.recorded_revoked': 'recorded that a reference did not approve an entry',
 
   'judging.assigned': 'assigned judges',
   'review.saved': 'saved a score',

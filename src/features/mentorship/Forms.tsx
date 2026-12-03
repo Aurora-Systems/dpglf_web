@@ -188,11 +188,14 @@ export function AdvanceForm({
   options,
   label = 'Move to',
   requireNote,
+  choose = false,
 }: {
   submissionId: string;
   options: { to: string; label: string }[];
   label?: string;
   requireNote?: boolean;
+  /** Nothing picked in advance: for when the first move listed is a drastic one. */
+  choose?: boolean;
 }) {
   const [state, action] = useActionState(advanceSubmissionAction, IDLE);
 
@@ -206,7 +209,18 @@ export function AdvanceForm({
       <input type="hidden" name="submissionId" value={submissionId} />
 
       <Field label={label} htmlFor={`to-${submissionId}`}>
-        <Select id={`to-${submissionId}`} name="to" defaultValue={options[0].to}>
+        <Select
+          key={options.map((o) => o.to).join()}
+          id={`to-${submissionId}`}
+          name="to"
+          required={choose}
+          defaultValue={choose ? '' : options[0].to}
+        >
+          {choose && (
+            <option value="" disabled>
+              Choose a move
+            </option>
+          )}
           {options.map((o) => (
             <option key={o.to} value={o.to}>
               {o.label}

@@ -5,7 +5,7 @@ import { NewsPicture } from '@/components/site/NewsPicture';
 import { StoryCard } from '@/components/site/StoryCard';
 import { Badge, ButtonLink, Card, Eyebrow, RuleDiamond, SectionHeading, Stat } from '@/components/ui';
 import { BRAND, SITE, STAGES } from '@/lib/brand';
-import { collectionLine, DEFAULT_WORD_MAX, DEFAULT_WORD_MIN, wordRange } from '@/lib/competition';
+import { ageRange, collectionLine, DEFAULT_WORD_MAX, DEFAULT_WORD_MIN, wordRange } from '@/lib/competition';
 import { deadlineLabel, formatDate, formatNumber } from '@/lib/format';
 import {
   featuredCompetition,
@@ -183,16 +183,14 @@ export default async function HomePage() {
             </h2>
             <p className="mt-4 text-[17px] leading-relaxed text-muted">
               {competition?.tagline ||
-                'An annual Afrocentric short story competition for writers under eighteen, opening in Zimbabwe and widening across Africa and the global African diaspora.'}
+                'An annual Afrocentric short story competition for writers of all ages, opening in Zimbabwe and widening across Africa and the global African diaspora.'}
             </p>
 
             <dl className="mt-8 grid gap-x-8 gap-y-5 sm:grid-cols-2">
               <div>
                 <dt className="text-xs tracking-wider text-muted uppercase">Who can enter</dt>
                 <dd className="mt-1 text-[15px] text-forest-900">
-                  {competition?.max_age
-                    ? `Writers ${competition.min_age ? `${competition.min_age} to ` : 'up to '}${competition.max_age}`
-                    : 'Writers under 18'}
+                  {ageRange(competition?.min_age, competition?.max_age)}
                 </dd>
               </div>
               <div>

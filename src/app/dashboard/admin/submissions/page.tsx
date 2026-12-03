@@ -21,7 +21,7 @@ const LIMIT = 200;
 export default async function AdminSubmissionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; competition?: string; collection?: string; q?: string }>;
+  searchParams: Promise<{ status?: string; competition?: string; collection?: string; q?: string; waiting?: string }>;
 }) {
   await requireStaff('/dashboard/admin/submissions');
   const sp = await searchParams;
@@ -32,16 +32,22 @@ export default async function AdminSubmissionsPage({
       competitionId: sp.competition,
       collection: sp.collection,
       q: sp.q,
+      waiting: Boolean(sp.waiting),
       limit: LIMIT,
     }),
     adminCompetitions(),
-    adminSubmissionCounts({ competitionId: sp.competition, collection: sp.collection, q: sp.q }),
+    adminSubmissionCounts({
+      competitionId: sp.competition,
+      collection: sp.collection,
+      q: sp.q,
+      waiting: Boolean(sp.waiting),
+    }),
     adminCollections(),
   ]);
 
   const allCount = Object.values(counts).reduce((sum, c) => sum + c.n, 0);
   const competitionName = competitions.find((c) => c.id === sp.competition)?.name;
-  const filtered = Boolean(sp.status || sp.competition || sp.collection || sp.q);
+  const filtered = Boolean(sp.status || sp.competition || sp.collection || sp.q || sp.waiting);
   // The Perspectives filter and column appear once there is a collection to speak of.
   const showCollections = collections.any || collections.names.length > 0 || Boolean(sp.collection);
 
@@ -57,9 +63,11 @@ export default async function AdminSubmissionsPage({
   if (sp.status) exportParams.set('status', sp.status);
   if (sp.collection) exportParams.set('collection', sp.collection);
   if (sp.q) exportParams.set('q', sp.q);
+  if (sp.waiting) exportParams.set('waiting', '1');
   const exportQs = exportParams.toString();
 
   const showing = [
+    sp.waiting ? 'waiting for a reference to approve' : null,
     sp.status ? statusLabel(sp.status) : null,
     competitionName ?? null,
     sp.collection
@@ -75,7 +83,7 @@ export default async function AdminSubmissionsPage({
       <PageHeader
         eyebrow="Programmes"
         title="Submissions"
-        lead="Every entry that has been sent in: where it sits, its consent and how far judging has got."
+        lead="Every entry that has been sent in: where it sits, whether its reference has approved it and how far judging has got."
         action={
           <ButtonAnchor
             href={`/api/export/submissions${exportQs ? `?${exportQs}` : ''}`}
@@ -100,8 +108,9 @@ export default async function AdminSubmissionsPage({
                 : 'sm:grid-cols-[minmax(0,1fr)_14rem_auto]',
             )}
           >
+            {sp.waiting && <input type="hidden" name="waiting" value="1" />}
             <Field label="Search" htmlFor="q">
-              <Input id="q" name="q" type="search" defaultValue={sp.q ?? ''} placeholder="Title, reference or writer" />
+              <Input id="q" name="q" type="search" defaultValue={sp.q ?? ''} placeholder="Title, reference number or writer" />
             </Field>
             <Field label="Competition" htmlFor="competition">
               <Select id="competition" name="competition" defaultValue={sp.competition ?? ''}>
@@ -209,7 +218,7 @@ export default async function AdminSubmissionsPage({
                   <Th>Entry</Th>
                   <Th className="hidden md:table-cell">Writer</Th>
                   {showCollections && <Th className="hidden lg:table-cell">Considered for</Th>}
-                  <Th className="hidden xl:table-cell">Consent</Th>
+                  <Th className="hidden xl:table-cell">Reference approval</Th>
                   <Th className="hidden xl:table-cell">Judging</Th>
                   <Th className="hidden md:table-cell">Score</Th>
                   <Th className="hidden sm:table-cell">Status</Th>
@@ -218,10 +227,18 @@ export default async function AdminSubmissionsPage({
               <tbody>
                 {rows.map((row) => {
                   const age = ageBandLabel(row.age_band);
-                  const consentOk = !row.consent_status || row.consent_status === 'granted';
-                  const consentText = row.consent_status
-                    ? `Consent ${(CONSENT_LABELS[row.consent_status] ?? row.consent_status).toLowerCase()}`
-                    : 'Consent not needed';
+                  // Where the reference's approval stands, unless none is needed (an adult, say).
+                  const consentLabel = row.consent_outstanding
+                    ? row.consent_status
+                      ? (CONSENT_LABELS[row.consent_status] ?? row.consent_status)
+                      : 'None given'
+                    : row.consent_status === 'granted'
+                      ? CONSENT_LABELS.granted
+                      : null;
+                  const consentOk = !row.consent_outstanding;
+                  const consentText = !consentLabel
+                    ? 'No reference needed'
+                    : `Reference approval: ${consentLabel.toLowerCase()}`;
                   const judgingText =
                     row.assigned === 0 ? 'No judges' : `${row.completed} of ${row.assigned} scored`;
                   const collection = consideredForLabel(row, row);
@@ -235,7 +252,7 @@ export default async function AdminSubmissionsPage({
                           {row.title || 'Untitled'}
                         </Link>
                         <p className="font-mono text-[11px] text-muted wrap-anywhere">
-                          {row.reference ?? 'No reference'} · {row.competition_name}
+                          {row.reference ?? 'No reference number'} · {row.competition_name}
                         </p>
                         {showCollections && collection && (
                           <p className="mt-0.5 text-xs text-muted lg:hidden">
@@ -281,10 +298,8 @@ export default async function AdminSubmissionsPage({
                         </Td>
                       )}
                       <Td className="hidden xl:table-cell">
-                        {row.consent_status ? (
-                          <Badge tone={row.consent_status === 'granted' ? 'good' : 'bad'}>
-                            {CONSENT_LABELS[row.consent_status] ?? row.consent_status}
-                          </Badge>
+                        {consentLabel ? (
+                          <Badge tone={consentOk ? 'good' : 'bad'}>{consentLabel}</Badge>
                         ) : (
                           <span className="text-xs text-muted">Not needed</span>
                         )}

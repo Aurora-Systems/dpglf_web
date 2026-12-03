@@ -1,5 +1,6 @@
 import { Resend } from 'resend';
 import { BRAND, SITE } from './brand';
+import { referenceContact } from './consent';
 
 /**
  * Transactional email via Resend.
@@ -120,7 +121,7 @@ function h1(text: string): string {
 }
 
 function p(text: string): string {
-  return `<p style="margin:0 0 14px;font-size:15px;line-height:1.65;color:#2b3a33;">${text}</p>`;
+  return `<p style="margin:0 0 14px;font-size:15px;line-height:1.65;color:#2b3a33;overflow-wrap:anywhere;word-break:break-word;">${text}</p>`;
 }
 
 function button(label: string, href: string): string {
@@ -182,42 +183,117 @@ export const templates = {
     submittedAt: string;
     /** Which Perspectives collection it is considered for, as a sentence (see considerationNote). */
     consideration?: string | null;
+    /** The writer's reference, when the entry is waiting for their approval. */
+    waitingFor?: { email: string | null; phone: string | null } | null;
     link: string;
   }) => ({
     subject: `Submission received: ${o.reference}`,
     html: layout(
       h1('Your story has been received') +
         p(
-          `Thank you${o.name ? `, ${esc(o.name)}` : ''}. Your entry is now with the Foundation. Please keep the reference below. It identifies your submission in all correspondence.`,
+          `Thank you${o.name ? `, ${esc(o.name)}` : ''}. Your entry is now with the Foundation. Please keep the reference number below. It identifies your submission in all correspondence.`,
         ) +
         facts([
-          ['Reference', o.reference],
+          ['Reference number', o.reference],
           ['Story', o.title],
           ['Programme', o.competition],
           ['Received', o.submittedAt],
           ...(o.consideration ? ([['Collection', o.consideration]] as [string, string][]) : []),
         ]) +
+        (o.waitingFor
+          ? p(
+              `<strong>One thing left.</strong> Because you are under eighteen, your reference has to approve your story before it is judged. ${esc(referenceContact(o.waitingFor))} If they have not answered yet, please let them know. You can change your reference from your dashboard.`,
+            )
+          : '') +
         p('You can follow the status of your submission at any time from your dashboard.') +
         button('View my submission', o.link),
       `Submission ${o.reference} received.`,
     ),
   }),
 
-  guardianConsent: (o: { guardian: string; writer: string; link: string; competition: string }) => ({
-    subject: `Consent needed for ${o.writer}’s story entry`,
+  guardianConsent: (o: {
+    guardian: string;
+    writer: string;
+    link: string;
+    competition: string;
+    reminder?: boolean;
+  }) => ({
+    subject: `${o.reminder ? 'Reminder: your approval is' : 'Your approval is'} needed for ${o.writer}’s story entry`,
     html: layout(
-      h1('A young writer has named you as their guardian') +
+      h1('A young writer has given your name as their reference') +
         p(
-          `${esc(o.writer)} would like to enter <strong>${esc(o.competition)}</strong>, a programme of the Dr. Phillip Gwatidzo Literary Foundation. Because they are under eighteen, we need your consent before the entry can be considered.`,
+          `${esc(o.writer)} would like to enter <strong>${esc(o.competition)}</strong>, a programme of the Dr. Phillip Gwatidzo Literary Foundation. Because they are under eighteen, we need a parent or guardian to approve the entry before it can be considered.`,
         ) +
         p(
-          'The consent page explains what we collect, how the story may be used, and how you can withdraw consent later.',
+          'The page below explains what we collect, how the story may be used, and how you can withdraw your consent later. We may also call you.',
         ) +
-        button('Review and give consent', o.link) +
+        button('Review and approve', o.link) +
         p(
           `<span style="color:#5b6b63;font-size:13px;">If you were not expecting this, please <a href="${abs('/contact')}" style="color:#8a6a2f;">tell us</a> and we will remove the request.</span>`,
         ),
-      `${o.writer} needs guardian consent to enter ${o.competition}.`,
+      `${o.writer} needs your approval to enter ${o.competition}.`,
+    ),
+  }),
+
+  /** To the writer, when their reference has said yes. */
+  consentGranted: (o: { name: string; title: string; draft: boolean; link: string }) => ({
+    subject: o.draft ? 'Your reference said yes. Now send in your story' : 'Your reference said yes',
+    html: layout(
+      h1('Your reference has approved your entry') +
+        p(
+          o.draft
+            ? `Hello${o.name ? ` ${esc(o.name)}` : ''}, your reference has approved your entry. It is still a draft, so the last step is yours: open it and press Submit.`
+            : `Hello${o.name ? ` ${esc(o.name)}` : ''}, your reference has approved <strong>${esc(o.title)}</strong>. Your entry is complete and you do not need to do anything else.`,
+        ) +
+        button(o.draft ? 'Finish my submission' : 'View my submission', o.link),
+      'Your reference has approved your entry.',
+    ),
+  }),
+
+  /** To the writer, when their reference has said no or changed their mind. */
+  consentDeclined: (o: { name: string; title: string; published: boolean }) => ({
+    subject: 'Your reference did not approve your entry',
+    html: layout(
+      h1('Your reference did not approve your entry') +
+        p(
+          `Hello${o.name ? ` ${esc(o.name)}` : ''}, your reference has declined or withdrawn approval for ${o.title ? `<strong>${esc(o.title)}</strong>` : 'your entry'}. ${
+            o.published
+              ? 'The story is already published, so please contact the Foundation.'
+              : 'The entry has been withdrawn and will not be judged.'
+          }`,
+        ) +
+        p('If you think this was a mistake, please talk to them first, then contact the Foundation.') +
+        button('Contact the Foundation', abs('/contact')),
+      'Your reference did not approve your entry.',
+    ),
+  }),
+
+  /** To the writer, when their age group was corrected and their entry now needs a reference. */
+  consentNeeded: (o: { name: string; title: string; link: string }) => ({
+    subject: 'Your entry needs a reference',
+    html: layout(
+      h1('Your entry needs a reference') +
+        p(
+          `Hello${o.name ? ` ${esc(o.name)}` : ''}, the age group on your account is now under eighteen. <strong>${esc(o.title)}</strong> is safely with us, but it cannot be judged or published until a parent or guardian approves it.`,
+        ) +
+        p('Open your entry and tell us who they are. We will call or email them.') +
+        button('Add my reference', o.link) +
+        p('If the age group is wrong, please contact the Foundation.'),
+      'Your entry needs a reference.',
+    ),
+  }),
+
+  /** To the writer, when their reference has not answered for a week. */
+  consentStillWaiting: (o: { name: string; title: string; guardianEmail: string; link: string }) => ({
+    subject: 'We are still waiting for your reference',
+    html: layout(
+      h1('Your reference has not answered yet') +
+        p(
+          `Hello${o.name ? ` ${esc(o.name)}` : ''}, <strong>${esc(o.title)}</strong> is safely with us, but it cannot be judged until your reference approves it. We emailed ${esc(o.guardianEmail)} and have not had an answer.`,
+        ) +
+        p('Please ask them to check their inbox and spam folder. If the address is wrong, you can change it, or give a phone number and we will call.') +
+        button('Check my reference', o.link),
+      'We are still waiting for your reference.',
     ),
   }),
 
@@ -276,7 +352,7 @@ export const templates = {
       h1('There is an update on your submission') +
         facts([
           ['Story', o.title],
-          ['Reference', o.reference],
+          ['Reference number', o.reference],
           ['New status', o.status],
         ]) +
         (o.note ? p(esc(o.note)) : '') +

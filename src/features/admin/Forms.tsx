@@ -23,6 +23,7 @@ import {
   saveRubricAction,
   saveStoryAction,
   saveSettingAction,
+  setAgeBandAction,
   setEligibilityNoteAction,
   setUserStatusAction,
   updateInquiryAction,
@@ -289,7 +290,7 @@ export function CompetitionForm({
             <Checkbox
               name="requiresGuardianConsent"
               defaultChecked={on('requiresGuardianConsent', c?.requires_guardian_consent ?? true)}
-              label="Require guardian consent for under-18 entrants"
+              label="Under-18s need a reference: a parent or guardian who approves the entry"
             />
           </div>
         </FormSection>
@@ -595,7 +596,7 @@ function EntryChoices({
               label={
                 <>
                   <span className="font-medium text-forest-900">{s.title || 'Untitled'}</span>{' '}
-                  <span className="font-mono text-[11px] text-muted">{s.reference ?? 'No reference'}</span>
+                  <span className="font-mono text-[11px] text-muted">{s.reference ?? 'No reference number'}</span>
                 </>
               }
               hint={[
@@ -697,7 +698,7 @@ export function CreateStoryForm({
               </option>
               {submissions.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.reference ?? 'No reference'} · {s.title || 'Untitled'} · {s.writer_name}
+                  {s.reference ?? 'No reference number'} · {s.title || 'Untitled'} · {s.writer_name}
                   {s.competition_name ? ` · ${s.competition_name}` : ''}
                 </option>
               ))}
@@ -1260,6 +1261,43 @@ export function AccountStatusForm({ userId, status, self }: { userId: string; st
         }}
       >
         {active ? 'Suspend account' : 'Reactivate account'}
+      </SubmitButton>
+    </form>
+  );
+}
+
+/** Correct the age group chosen at sign-up, which decides the age limit and whether a reference is needed. */
+export function AgeBandForm({ userId, ageBand }: { userId: string; ageBand: string | null }) {
+  const [state, action] = useActionState(setAgeBandAction, IDLE);
+
+  return (
+    <form action={action} className="space-y-3">
+      {state.message && <Alert tone={state.ok ? 'success' : 'error'}>{state.message}</Alert>}
+      <input type="hidden" name="userId" value={userId} />
+      <Field label="Age group" htmlFor="accountAgeBand" error={state.errors?.ageBand}>
+        <Select key={ageBand ?? ''} id="accountAgeBand" name="ageBand" required defaultValue={ageBand ?? ''}>
+          <option value="" disabled>
+            Not recorded
+          </option>
+          {AGE_BANDS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <p className="text-[13px] text-muted">
+        Under 18 means a parent or guardian must approve the entry. Check with the writer before changing this. It
+        is recorded in the activity log.
+      </p>
+      <SubmitButton
+        variant="outline"
+        pendingLabel="Saving…"
+        onClick={(e) => {
+          if (!window.confirm('Change this person’s age group?')) e.preventDefault();
+        }}
+      >
+        Save age group
       </SubmitButton>
     </form>
   );

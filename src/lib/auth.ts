@@ -1,7 +1,7 @@
 import { cookies, headers } from 'next/headers';
 import { SignJWT, jwtVerify } from 'jose';
 import { query, queryOne, tx } from './db';
-import { randomToken, sha256Hex } from './crypto';
+import { hmacToken, randomToken, sha256Hex } from './crypto';
 import type { Role } from './roles';
 import type { SessionUser } from './session';
 
@@ -24,6 +24,14 @@ export const REFRESH_COOKIE = 'dpg_refresh';
  * not httpOnly; tracks the refresh lifetime so it never outlives its session.
  */
 export const AUTH_HINT_COOKIE = 'dpg_auth';
+
+/**
+ * A link token derived from the server secret rather than stored: the same link
+ * can be sent again (a resend, a reminder) without the earlier email going dead.
+ */
+export function derivedToken(purpose: string, id: string): Promise<string> {
+  return hmacToken(SECRET, `${purpose}:${id}`);
+}
 
 // ---- JWT --------------------------------------------------------------------
 

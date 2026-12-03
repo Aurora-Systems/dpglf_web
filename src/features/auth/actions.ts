@@ -46,27 +46,36 @@ async function issueEmailToken(userId: string, kind: 'verify' | 'reset', hours: 
 // ---- sign up -------------------------------------------------------------------
 
 export async function signupAction(_prev: ActionState, form: FormData): Promise<ActionState> {
-  const limit = await rateLimitIp('signup');
-  if (!limit.ok) return fail('Too many sign-ups from this connection. Please try again later.');
-
-  const parsed = signupSchema.safeParse({
+  // Handed back when sign-up is refused, so the form keeps what was typed
+  // (never the password) and above all the age group that was chosen.
+  const typed = {
     name: str(form, 'name'),
     email: str(form, 'email'),
-    password: str(form, 'password'),
     ageBand: str(form, 'ageBand'),
     country: str(form, 'country'),
+  };
+  const limit = await rateLimitIp('signup');
+  if (!limit.ok) {
+    return fail('Too many sign-ups from this connection. Please try again later.', undefined, { typed });
+  }
+
+  const parsed = signupSchema.safeParse({
+    ...typed,
+    password: str(form, 'password'),
     acceptTerms: form.get('acceptTerms') === 'on',
   });
-  if (!parsed.success) return invalid(parsed.error);
+  if (!parsed.success) return { ...invalid(parsed.error), data: { typed } };
   const d = parsed.data;
 
   const existing = await queryOne<{ id: string }>(`SELECT id FROM users WHERE lower(email) = lower($1)`, [
     d.email,
   ]);
   if (existing) {
-    return fail('An account already exists with that email address. Try signing in instead.', {
-      email: 'This email is already registered',
-    });
+    return fail(
+      'An account already exists with that email address. Try signing in instead.',
+      { email: 'This email is already registered' },
+      { typed },
+    );
   }
 
   const passwordHash = await hashPassword(d.password);

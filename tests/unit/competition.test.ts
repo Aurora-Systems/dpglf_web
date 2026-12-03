@@ -5,6 +5,7 @@ import {
   DEFAULT_WORD_MIN,
   NEXT_COLLECTION_FILTER,
   WAITING_SQL,
+  ageRange,
   collectionDeadlinePassed,
   collectionLine,
   collectionSummary,
@@ -181,5 +182,15 @@ describe('entries per writer', () => {
     expect(
       entryLimitMessage({ maxEntries: 1, competition: 'Tales', bucket: 'Perspectives 2026', collection: P27 }),
     ).toBe('You have already used your 1 entry for Perspectives 2026.');
+  });
+});
+
+describe('ageRange', () => {
+  it('says who may enter, and never guesses an age limit that is not set', () => {
+    expect(ageRange(null, null)).toBe('All ages');
+    expect(ageRange(undefined, undefined)).toBe('All ages');
+    expect(ageRange(null, 17)).toBe('Up to 17');
+    expect(ageRange(13, 17)).toBe('13 to 17');
+    expect(ageRange(18, null)).toBe('18 and over');
   });
 });

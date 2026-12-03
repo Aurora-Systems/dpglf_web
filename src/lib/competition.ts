@@ -196,3 +196,10 @@ export function entryLimitMessage(o: {
     ? `You have already used your ${entries} for ${o.bucket}. Entries received after ${formatDate(d)} are considered for the next collection, so you can enter again then.`
     : `You have already used your ${entries} for ${o.bucket}.`;
 }
+
+/** Who may enter by age: "All ages", "13 to 17", "Up to 17" or "18 and over". */
+export function ageRange(min: number | null | undefined, max: number | null | undefined): string {
+  if (min && max) return `${min} to ${max}`;
+  if (max) return `Up to ${max}`;
+  return min ? `${min} and over` : 'All ages';
+}

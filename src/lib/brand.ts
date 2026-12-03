@@ -56,7 +56,7 @@ export const STAGES = [
     blurb:
       'Annual competitions, school outreach and open digital submissions surface young writers who would otherwise stay invisible.',
     detail:
-      'Tales from the Baobab is the Foundation’s flagship discovery programme: an Afrocentric short story competition for writers under eighteen, opening in Zimbabwe and widening across Africa and the diaspora.',
+      'Tales from the Baobab is the Foundation’s flagship discovery programme: an Afrocentric short story competition for writers of all ages, opening in Zimbabwe and widening across Africa and the diaspora.',
   },
   {
     key: 'develop',

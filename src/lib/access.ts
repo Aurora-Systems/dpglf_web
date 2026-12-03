@@ -37,6 +37,8 @@ export function canEditSubmission(
   reopenedUntil: string | Date | null,
   competitionStatus?: string | null,
 ): boolean {
+  // Withdrawn is out of the competition until staff restore it to a draft.
+  if (status === 'WITHDRAWN') return false;
   if (reopenedUntil && new Date(reopenedUntil) > new Date()) return true;
   if (status !== 'DRAFT') return false;
   if (competitionStatus != null && competitionStatus !== 'open') return false;

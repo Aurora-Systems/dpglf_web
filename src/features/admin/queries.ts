@@ -1,4 +1,5 @@
 import { NEXT_COLLECTION_FILTER, WAITING_SQL } from '@/lib/competition';
+import { AWAITING_APPROVAL_SQL, consentOutstandingSql } from '@/lib/consent';
 import { isDbConfigured, query, queryOne } from '@/lib/db';
 
 /** Read models for the staff console. All callers are already behind requireStaff(). */
@@ -126,6 +127,8 @@ export interface AdminSubmissionRow {
   word_count: number | null;
   submitted_at: string | null;
   consent_status: string | null;
+  /** Consent is needed and has not been given. */
+  consent_outstanding: boolean;
   age_band: string | null;
   assigned: number;
   completed: number;
@@ -152,6 +155,8 @@ export async function adminSubmissions(filters: {
   competitionId?: string;
   collection?: string;
   q?: string;
+  /** Only entries in the running that wait for a reference's approval. */
+  waiting?: boolean;
   limit?: number;
 }): Promise<AdminSubmissionRow[]> {
   const where: string[] = [];
@@ -163,6 +168,7 @@ export async function adminSubmissions(filters: {
   } else {
     where.push(`s.status <> 'DRAFT'`);
   }
+  if (filters.waiting) where.push(AWAITING_APPROVAL_SQL);
   if (filters.competitionId) {
     params.push(filters.competitionId);
     where.push(`s.competition_id = $${params.length}`);
@@ -183,7 +189,8 @@ export async function adminSubmissions(filters: {
                 s.considered_for, NULLIF(btrim(c.collection_name), '') AS collection_name,
                 c.collection_deadline,
                 s.word_count, s.submitted_at,
-                gc.status AS consent_status, p.age_band,
+                gc.status AS consent_status, ${consentOutstandingSql('s.id')} AS consent_outstanding,
+                p.age_band,
                 count(ra.id) FILTER (WHERE ra.status <> 'revoked')::int AS assigned,
                 count(ra.id) FILTER (WHERE ra.status = 'completed')::int AS completed,
                 round(avg(r.total_score) FILTER (WHERE r.submitted_at IS NOT NULL), 1)::text AS average_score
@@ -213,9 +220,11 @@ export async function adminSubmissionCounts(filters: {
   competitionId?: string;
   collection?: string;
   q?: string;
+  waiting?: boolean;
 }): Promise<Record<string, { n: number; total: number }>> {
   const conds: string[] = [];
   const params: unknown[] = [];
+  if (filters.waiting) conds.push(AWAITING_APPROVAL_SQL);
   if (filters.competitionId) {
     params.push(filters.competitionId);
     conds.push(`s.competition_id = $${params.length}`);
@@ -300,16 +309,21 @@ export async function reviewsForSubmission(submissionId: string) {
 }
 
 /**
- * The guardian consent an entry relies on: who gave it, how and when. Shown on
- * the staff page for the safeguarding record; the phone number and IP stay out.
+ * The consent an entry relies on: who gave it, how and when. Shown on the staff
+ * page, with the contact details they need to call or email; the IP stays out.
  */
 export async function consentForSubmission(submissionId: string) {
   return safe(
     () =>
       queryOne<{
+        id: string;
         status: string;
         guardian_name: string;
-        guardian_email: string;
+        guardian_email: string | null;
+        guardian_phone: string | null;
+        decision_note: string;
+        consent_version: string;
+        recorded_by_name: string | null;
         relationship: string;
         method: string;
         requested_at: string;
@@ -317,10 +331,12 @@ export async function consentForSubmission(submissionId: string) {
         revoked_at: string | null;
         evidence_file_id: string | null;
       }>(
-        `SELECT gc.status, gc.guardian_name, gc.guardian_email, gc.relationship, gc.method,
+        `SELECT gc.id, gc.status, gc.guardian_name, gc.guardian_email, gc.guardian_phone,
+                gc.relationship, gc.method, gc.decision_note, gc.consent_version, ru.name AS recorded_by_name,
                 gc.requested_at, gc.granted_at, gc.revoked_at, gc.evidence_file_id
            FROM submissions s
            JOIN guardian_consents gc ON gc.id = s.consent_id
+           LEFT JOIN users ru ON ru.id = gc.recorded_by
           WHERE s.id = $1`,
         [submissionId],
       ),
@@ -575,11 +591,13 @@ export async function adminUser(id: string) {
         created_at: string;
         last_login_at: string | null;
         roles: string[] | null;
+        age_band: string | null;
         submissions: number;
         drafts: number;
       }>(
         `SELECT u.id, u.name, u.email, u.status, u.email_verified_at, u.created_at, u.last_login_at,
                 array_remove(array_agg(DISTINCT ur.role), NULL) AS roles,
+                (SELECT p.age_band FROM profiles p WHERE p.user_id = u.id) AS age_band,
                 (SELECT count(*)::int FROM submissions s
                   WHERE s.writer_id = u.id AND s.status <> 'DRAFT') AS submissions,
                 (SELECT count(*)::int FROM submissions s

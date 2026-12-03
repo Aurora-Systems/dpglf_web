@@ -16,7 +16,7 @@ export interface NotifyInput {
   type: string;
   subject: string;
   html: string;
-  /** Stable per logical event, e.g. `submission_receipt:<submissionId>`. */
+  /** Stable per logical event, e.g. `submission_receipt:<submissionId>:<reference>`. */
   dedupeKey?: string;
   payload?: Record<string, unknown>;
   replyTo?: string;

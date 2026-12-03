@@ -7,7 +7,7 @@ import { formatDate, formatDateTime, relativeTime } from '@/lib/format';
 import type { Role } from '@/lib/roles';
 import { adminUser, userActivity } from '@/features/admin/queries';
 import { describeAction, isRoutineAction } from '@/features/admin/activity';
-import { AccountStatusForm, RolesForm } from '@/features/admin/Forms';
+import { AccountStatusForm, AgeBandForm, RolesForm } from '@/features/admin/Forms';
 import { groupByDay } from '../../audit/events';
 import { DayHeading, EventRow } from '../../audit/EventRow';
 import { RoleBadges, StatusFlags } from '../people';
@@ -20,6 +20,8 @@ const ACTIVITY_LIMIT = 25;
 /** Staff actions on this person's account, phrased about them rather than "someone". */
 const DONE_TO_THEM: Record<string, string> = {
   'user.roles_updated': 'changed their roles',
+  'user.age_band_updated': 'corrected their age group',
+  'user.email_changed': 'changed their email address',
   'user.suspended': 'suspended their account',
   'user.active': 'reactivated their account',
   'user.deleted': 'deleted their account',
@@ -123,16 +125,22 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
             <RolesForm userId={person.id} roles={roles} />
           </Panel>
 
-          <Panel
-            title="Account"
-            action={
-              <Badge tone={person.status === 'active' ? 'good' : 'bad'}>
-                {person.status === 'active' ? 'Active' : person.status === 'suspended' ? 'Suspended' : 'Deleted'}
-              </Badge>
-            }
-          >
-            <AccountStatusForm userId={person.id} status={person.status} self={viewer.userId === person.id} />
-          </Panel>
+          <div className="space-y-6">
+            <Panel title="Age group" description="Chosen at sign-up.">
+              <AgeBandForm userId={person.id} ageBand={person.age_band} />
+            </Panel>
+
+            <Panel
+              title="Account"
+              action={
+                <Badge tone={person.status === 'active' ? 'good' : 'bad'}>
+                  {person.status === 'active' ? 'Active' : person.status === 'suspended' ? 'Suspended' : 'Deleted'}
+                </Badge>
+              }
+            >
+              <AccountStatusForm userId={person.id} status={person.status} self={viewer.userId === person.id} />
+            </Panel>
+          </div>
         </div>
 
         <Panel

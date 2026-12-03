@@ -85,7 +85,7 @@ export default async function ProgrammesPage() {
         {[
           {
             title: 'Tales from the Baobab',
-            body: 'The flagship Afrocentric short story competition for writers under eighteen.',
+            body: 'The flagship Afrocentric short story competition for writers of all ages.',
             href: '/programmes/tales-from-the-baobab',
           },
           {

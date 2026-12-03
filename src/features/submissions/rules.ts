@@ -1,8 +1,8 @@
 import { MANUSCRIPT_MAX_BYTES, MANUSCRIPT_TYPES } from '@/lib/files';
 import { canEditSubmission } from '@/lib/access';
+import { consentOutstanding } from '@/lib/consent';
 
-/** Age bands that trigger the guardian-consent requirement. */
-export const MINOR_BANDS = new Set(['under_13', '13_15', '16_17']);
+export { MINOR_BANDS } from '@/lib/consent';
 
 export const MANUSCRIPT_ACCEPT = [...Object.keys(MANUSCRIPT_TYPES), '.docx', '.pdf', '.rtf', '.txt'].join(',');
 export const MANUSCRIPT_LIMIT = MANUSCRIPT_MAX_BYTES;
@@ -33,11 +33,13 @@ export function submissionBlockers(s: BlockerInput): string[] {
   if (!s.title.trim()) problems.push('Add a title for your story.');
   if (s.synopsis.trim().length < 40) problems.push('Write a synopsis of at least a couple of sentences.');
   if (!s.file_id) problems.push('Upload your manuscript.');
-  if (s.requires_guardian_consent && MINOR_BANDS.has(s.age_band ?? '') && s.consent_status !== 'granted') {
+  // A reference who has not answered yet does not hold up sending the entry in.
+  // It waits for them at the eligibility check (lib/consent.ts).
+  if (consentOutstanding(s) && s.consent_status !== 'pending') {
     problems.push(
       s.consent_status
-        ? 'Your guardian has not given consent yet. They received a link by email.'
-        : 'Add your parent or guardian’s details so we can request consent.',
+        ? 'Your reference did not approve this entry. Talk to them first, then give their details again or choose someone else.'
+        : 'Add your reference: a parent or guardian we can call or email.',
     );
   }
   if (!canEditSubmission(s.status, s.closes_at, s.reopened_until, s.competition_status)) {

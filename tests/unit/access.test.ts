@@ -54,6 +54,8 @@ describe('canEditSubmission', () => {
     expect(canEditSubmission('SUBMITTED', PAST, FUTURE)).toBe(true);
     expect(canEditSubmission('DRAFT', PAST, FUTURE)).toBe(true);
     expect(canEditSubmission('SUBMITTED', PAST, PAST)).toBe(false);
+    // A withdrawn entry has to be restored first, reopened or not.
+    expect(canEditSubmission('WITHDRAWN', FUTURE, FUTURE)).toBe(false);
   });
 
   it('a competition open all year (no closing time) is closed by its status alone', () => {

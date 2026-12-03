@@ -78,24 +78,26 @@ const CRITERIA = [
 ];
 
 const BAOBAB_RULES = `
-<p>Tales from the Baobab is open to writers under the age of eighteen. Entries must be the writer's
+<p>Tales from the Baobab is open to writers of all ages. Entries must be the writer's
 own original work, written in the language of entry, and not previously published.</p>
 <h3>Length and format</h3>
 <p>Stories must be between 3,000 and 5,000 words. Upload a Word (.docx), PDF, RTF or plain text file
 of no more than 4 MB. Do not put your name inside the manuscript, because judging is blind.</p>
-<h3>Consent</h3>
-<p>A parent or guardian must give consent before an entry can be judged. The platform emails them a
-link once you add their details.</p>
+<h3>Reference and consent</h3>
+<p>Writers under eighteen must provide a reference: a parent or guardian the Foundation can call or
+email. They must give consent before an entry can be judged. You can submit your story without
+waiting for their answer.</p>
 <h3>Rights</h3>
 <p>You keep copyright in your story. If your story is selected for publication, the Foundation will
-agree the specific licence with you and your guardian before anything is published.</p>
+agree the specific licence with you, and with your parent or guardian if you are under eighteen,
+before anything is published.</p>
 <h3>Judging</h3>
 <p>Every entry is read in full and scored against a published rubric by assigned judges who do not
 see your name. Decisions of the judging panel are final.</p>
 `;
 
 const BAOBAB_ELIGIBILITY = `
-<p>Open to writers under eighteen from Zimbabwe, and progressively across Africa and the global
+<p>Open to writers of all ages from Zimbabwe, and progressively across Africa and the global
 African diaspora. One entry per writer for each Perspectives collection.</p>
 <p>Entries in Shona and Ndebele are welcome alongside English. Say which language you are writing
 in when you submit.</p>
@@ -162,7 +164,7 @@ async function main() {
     [
       'Tales from the Baobab',
       'tales-from-the-baobab',
-      'An annual Afrocentric short story competition for writers under eighteen, from Zimbabwe, across Africa and the global African diaspora.',
+      'An annual Afrocentric short story competition for writers of all ages, from Zimbabwe, across Africa and the global African diaspora.',
       'The Foundation’s flagship talent discovery programme. Tales from the Baobab looks for voices capable of contributing to Africa’s cultural and intellectual landscape, not simply technically proficient writers.',
       BAOBAB_RULES.trim(),
       BAOBAB_ELIGIBILITY.trim(),
@@ -179,7 +181,7 @@ async function main() {
       ['English', 'Shona', 'Ndebele'],
       ['Zimbabwe'],
       null,
-      17,
+      null,
       3000,
       5000,
       1,

@@ -4,9 +4,10 @@ import { PageHeader } from '@/components/dashboard/Shell';
 import { Alert, Badge, Card, cx } from '@/components/ui';
 import { requireUser, submissionAccess } from '@/lib/permissions';
 import { submitByLine } from '@/lib/competition';
+import { needsGuardianConsent } from '@/lib/consent';
 import { deadlineLabel, formatBytes, formatDateTime, formatNumber } from '@/lib/format';
 import { submissionDetail } from '@/features/submissions/queries';
-import { MINOR_BANDS, submissionBlockers } from '@/features/submissions/rules';
+import { submissionBlockers } from '@/features/submissions/rules';
 import {
   ConsentForm,
   ManuscriptForm,
@@ -44,22 +45,25 @@ export default async function EditSubmissionPage({ params }: { params: Promise<{
   const editableUntil = openEnded
     ? null
     : (candidates.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0] ?? null);
-  // A submitted entry is read-only; send the writer to the status page instead.
+  // A submitted or withdrawn entry is read-only; send the writer to the status page instead.
   if (!access.edit) redirect(`/dashboard/submissions/${id}`);
 
   const blockers = submissionBlockers(submission);
   // Year-round competitions: which Perspectives collection submitting now leads to.
   const submitBy = submission.status === 'DRAFT' ? submitByLine(submission) : null;
-  const needsConsent =
-    submission.requires_guardian_consent && MINOR_BANDS.has(submission.age_band ?? '');
+  const needsConsent = needsGuardianConsent(submission);
+  // A reference who has not answered yet does not hold the writer up.
+  const referenceGiven = submission.consent_status === 'granted' || submission.consent_status === 'pending';
+  // Reopened by staff after it was sent in: edited here, but not submitted again.
+  const alreadySent = submission.status !== 'DRAFT';
 
   const steps = [
     { n: 1, title: 'Story details', done: Boolean(submission.title && submission.synopsis.length >= 40) },
     { n: 2, title: 'Manuscript', done: Boolean(submission.file_id) },
     ...(needsConsent
-      ? [{ n: 3, title: 'Guardian consent', done: submission.consent_status === 'granted' }]
+      ? [{ n: 3, title: 'Your reference', done: referenceGiven }]
       : []),
-    { n: needsConsent ? 4 : 3, title: 'Declarations and submit', done: false },
+    ...(alreadySent ? [] : [{ n: needsConsent ? 4 : 3, title: 'Declarations and submit', done: false }]),
   ];
 
   return (
@@ -74,7 +78,7 @@ export default async function EditSubmissionPage({ params }: { params: Promise<{
             {submitBy && <span className="block text-[15px]">{submitBy}.</span>}
           </>
         }
-        action={<Badge tone="neutral">Draft, not submitted</Badge>}
+        action={<Badge tone="neutral">{alreadySent ? 'Submitted, open for changes' : 'Draft, not submitted'}</Badge>}
       />
 
       {/* progress strip */}
@@ -133,30 +137,48 @@ export default async function EditSubmissionPage({ params }: { params: Promise<{
         </Step>
 
         {needsConsent && (
-          <Step number={3} title="Guardian consent" done={submission.consent_status === 'granted'}>
+          <Step number={3} title="Your reference" done={referenceGiven}>
             <p className="mb-4 text-sm leading-relaxed text-muted">
-              Because you are under eighteen, a parent or guardian has to give consent before your
-              entry can be judged. We email them a link, and you do not have to do anything else.
+              You are under eighteen, so we need a reference: a parent or guardian we can call or
+              email to approve your story before it is judged. You can submit without waiting for
+              their answer.
+            </p>
+            <p className="mb-4 text-sm leading-relaxed text-muted">
+              Not under eighteen? The age group on your account is wrong.{' '}
+              <Link href="/contact" className="text-gold-700 underline">
+                Ask us to correct it
+              </Link>{' '}
+              before you go any further.
             </p>
             <ConsentForm
               submissionId={submission.id}
               consentStatus={submission.consent_status}
-              guardianEmail={submission.consent_guardian_email}
+              guardian={{
+                name: submission.consent_guardian_name,
+                email: submission.consent_guardian_email,
+                phone: submission.consent_guardian_phone,
+                relationship: submission.consent_relationship,
+              }}
+              sent={alreadySent}
             />
           </Step>
         )}
 
-        <Step number={needsConsent ? 4 : 3} title="Declarations and submit" done={false}>
-          <SubmitForm
-            submissionId={submission.id}
-            blockers={blockers}
-            rulesVersion={submission.rules_version}
-            competitionSlug={submission.competition_name}
-            collectionNote={submitBy}
-          />
-        </Step>
+        {!alreadySent && (
+          <Step number={needsConsent ? 4 : 3} title="Declarations and submit" done={false}>
+            <SubmitForm
+              submissionId={submission.id}
+              blockers={blockers}
+              rulesVersion={submission.rules_version}
+              competitionSlug={submission.competition_name}
+              collectionNote={submitBy}
+              waitingForGuardian={needsConsent && submission.consent_status === 'pending'}
+            />
+          </Step>
+        )}
 
         <Alert tone="info">
+          {alreadySent && 'Your entry has already been sent in, so you do not need to submit it again. '}
           Everything on this page saves as you go.{' '}
           {editableUntil
             ? `You can close it and come back any time before ${formatDateTime(editableUntil)}.`

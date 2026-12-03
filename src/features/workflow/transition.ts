@@ -1,3 +1,4 @@
+import { CONSENT_GATED_STATUSES, consentOutstandingSql } from '@/lib/consent';
 import type { TxQuery } from '@/lib/db';
 import type { SubmissionStatus } from '@/lib/workflow';
 import { withdrawSubmissionFromEmoworld } from '@/features/emoworld/sync';
@@ -10,6 +11,10 @@ import { withdrawSubmissionFromEmoworld } from '@/features/emoworld/sync';
  * read, so two people acting on the same entry at once cannot both win and
  * leave a history that contradicts the final state. Returns false when the row
  * had already moved on, and writes nothing in that case.
+ *
+ * It is also where guardian consent is enforced: every move between stages
+ * comes through here, so an under-18's entry cannot reach judging, editorial or
+ * publication by any route while consent is outstanding. That too returns false.
  *
  * Kept out of `actions.ts` because a 'use server' module may only export
  * actions, and this must never be callable from a browser.
@@ -30,8 +35,9 @@ export async function applyTransition(
             withdrawn_at = CASE WHEN $3::text = 'WITHDRAWN' THEN now() ELSE withdrawn_at END,
             updated_at = now()
       WHERE id = $1 AND status = $2::text
+        AND NOT ($3::text = ANY($4::text[]) AND ${consentOutstandingSql('submissions.id')})
       RETURNING id`,
-    [t.submissionId, t.from, t.to],
+    [t.submissionId, t.from, t.to, CONSENT_GATED_STATUSES],
   );
   if (moved.length === 0) return false;
 
@@ -41,21 +47,10 @@ export async function applyTransition(
     [t.submissionId, t.from, t.to, t.actorId, t.note],
   );
 
-  // A withdrawn entry leaves every queue it was in: judges stop seeing it (and
-  // lose the manuscript with it), any mentorship ends, its story record is
-  // withdrawn, and Emoworld is told to take the story back (or a handoff that
-  // never went out is cancelled). The drain also re-checks before every send.
+  // A withdrawn entry leaves every queue it was in, and its story record is
+  // withdrawn. The Emoworld drain also re-checks before every send.
   if (t.to === 'WITHDRAWN') {
-    await q(
-      `UPDATE review_assignments SET status = 'revoked'
-        WHERE submission_id = $1 AND status IN ('assigned', 'in_progress')`,
-      [t.submissionId],
-    );
-    await q(
-      `UPDATE mentorships SET status = 'cancelled', ended_at = now()
-        WHERE submission_id = $1 AND status IN ('active', 'paused')`,
-      [t.submissionId],
-    );
+    await leaveQueues(q, t.submissionId);
     // Whatever its status: a story can be marked published through the story
     // form before its entry is, and a withdrawn entry must not stay on the
     // public archive. (A PUBLISHED entry can never be withdrawn.)
@@ -64,8 +59,6 @@ export async function applyTransition(
         WHERE submission_id = $1 AND status <> 'withdrawn'`,
       [t.submissionId],
     );
-    // Under a savepoint: a failure here is logged and cannot undo the withdrawal.
-    await withdrawSubmissionFromEmoworld(q, t.submissionId);
   }
 
   // Restoring the entry (the only way out of WITHDRAWN) brings its story back to
@@ -78,4 +71,67 @@ export async function applyTransition(
     );
   }
   return true;
+}
+
+/**
+ * Take an entry away from everyone it was shared with: judges stop seeing it
+ * (and lose the manuscript with it), any mentorship ends, and Emoworld is told
+ * to take the story back (or a handoff that never went out is cancelled).
+ */
+async function leaveQueues(q: TxQuery, submissionId: string): Promise<void> {
+  await q(
+    `UPDATE review_assignments SET status = 'revoked'
+      WHERE submission_id = $1 AND status IN ('assigned', 'in_progress')`,
+    [submissionId],
+  );
+  await q(
+    `UPDATE mentorships SET status = 'cancelled', ended_at = now()
+      WHERE submission_id = $1 AND status IN ('active', 'paused')`,
+    [submissionId],
+  );
+  // Under a savepoint: a failure here is logged and cannot undo the move.
+  await withdrawSubmissionFromEmoworld(q, submissionId);
+}
+
+/**
+ * Put an entry back behind the consent gate when it turns out to need a
+ * guardian's consent it does not have (staff corrected the writer's age group).
+ * It returns to the eligibility check, leaves every queue, and its story record
+ * comes off the archive. Does nothing to an entry that has its consent.
+ *
+ * A PUBLISHED entry cannot be moved back; it is taken off Emoworld and reported,
+ * so staff can decide about the archive page.
+ */
+export async function holdForConsent(
+  q: TxQuery,
+  submissionId: string,
+  actorId: string | null,
+): Promise<'held' | 'published' | null> {
+  const [entry] = await q<{ status: SubmissionStatus }>(
+    `SELECT s.status FROM submissions s
+      WHERE s.id = $1 AND s.status <> 'WITHDRAWN' AND ${consentOutstandingSql('s.id')}
+        FOR UPDATE OF s`,
+    [submissionId],
+  );
+  if (!entry) return null;
+  if (entry.status === 'PUBLISHED') {
+    await withdrawSubmissionFromEmoworld(q, submissionId);
+    return 'published';
+  }
+
+  await leaveQueues(q, submissionId);
+  await q(
+    `UPDATE stories SET status = 'editorial', published_at = NULL, updated_at = now()
+      WHERE submission_id = $1 AND status IN ('approved', 'published', 'archived')`,
+    [submissionId],
+  );
+  if (!CONSENT_GATED_STATUSES.includes(entry.status)) return null;
+  await applyTransition(q, {
+    submissionId,
+    from: entry.status,
+    to: 'ELIGIBILITY_REVIEW',
+    actorId,
+    note: 'Held until the writer’s reference approves',
+  });
+  return 'held';
 }

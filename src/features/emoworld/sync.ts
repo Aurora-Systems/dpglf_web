@@ -1,3 +1,4 @@
+import { consentOutstandingSql } from '@/lib/consent';
 import { query, queryOne, type TxQuery } from '@/lib/db';
 import { publicUrl } from '@/lib/r2';
 import { htmlToParagraphs } from '@/lib/richtext';
@@ -99,7 +100,7 @@ export type EnqueueResult = 'queued' | 'unchanged' | 'not_sendable' | 'error';
  * withdrawn. Re-queueing from the admin console is how an operator retries.
  *
  * 'not_sendable' means the story may not go to Emoworld at all (withdrawn,
- * consent withdrawn, or removed); nothing is queued.
+ * consent missing or withdrawn, or removed); nothing is queued.
  */
 export async function enqueueStoryForEmoworld(storyId: string): Promise<EnqueueResult> {
   try {
@@ -202,9 +203,9 @@ export async function withdrawSubmissionFromEmoworld(q: TxQuery, submissionId: s
 
 /**
  * The wire payload for a story, or null when there is nothing that may be sent:
- * no such story, one whose entry was withdrawn, or one whose guardian withdrew
- * consent (a published entry stays on DPGLF's archive, but is not offered to
- * another publisher without consent). Null must stop a send, never fall back to
+ * no such story, one whose entry was withdrawn, or one whose guardian has not
+ * given consent or withdrew it (a published entry stays on DPGLF's archive, but
+ * is not offered to another publisher without consent). Null must stop a send, never fall back to
  * an older snapshot.
  */
 export async function buildPayload(storyId: string): Promise<EmoworldStoryPayload | null> {
@@ -256,7 +257,8 @@ export async function buildPayload(storyId: string): Promise<EmoworldStoryPayloa
       WHERE s.id = $1
         AND s.status <> 'withdrawn'
         AND (sub.id IS NULL OR sub.status <> 'WITHDRAWN')
-        AND (gc.id IS NULL OR gc.status <> 'revoked')`,
+        AND (gc.id IS NULL OR gc.status <> 'revoked')
+        AND (sub.id IS NULL OR NOT ${consentOutstandingSql('sub.id')})`,
     [storyId],
   );
   if (!row) return null;

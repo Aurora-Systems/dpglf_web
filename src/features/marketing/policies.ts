@@ -37,7 +37,8 @@ export const POLICY_STUBS: PolicyStub[] = [
     summary: 'How the Foundation protects young participants and handles concerns.',
     interim: [
       'Programmes for writers under eighteen require a parent or guardian to give consent before an entry can be judged.',
-      'Consent is requested by email to the guardian named by the writer, and is recorded with the version of the consent wording that was shown, the time it was given and the address it came from.',
+      'A writer under eighteen gives a reference: the parent or guardian’s name, and a phone number or email address for them. We use these details only to ask for consent and to contact them about the entry.',
+      'Consent is requested by email or by a call from the Foundation. We record how and when it was given and the version of the consent wording. For an email link we also record the address it came from; for a call, who took it and what was said.',
       'A guardian can withdraw consent at any time. Withdrawal removes the entry from consideration.',
       'We ask for the minimum information needed to establish eligibility. Where an age band is sufficient, we do not store a date of birth.',
       'Mentors and judges see only the work assigned to them. Judges in a blind round do not see the writer’s identity at all.',

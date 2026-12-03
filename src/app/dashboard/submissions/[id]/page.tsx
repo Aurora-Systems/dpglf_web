@@ -6,6 +6,7 @@ import { Alert, Badge, ButtonAnchor, Card, DescList, Panel } from '@/components/
 import { CopyButton } from '@/components/client';
 import { requireUser, submissionAccess, isStaff, hasRole } from '@/lib/permissions';
 import { considerationNote, consideredForLabel } from '@/lib/competition';
+import { CONSENT_WAITING_STATUSES, consentOutstanding, needsGuardianConsent } from '@/lib/consent';
 import { formatBytes, formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { STATUS_LABELS, STATUS_WRITER_COPY, canTransition, type SubmissionStatus } from '@/lib/workflow';
 import {
@@ -14,7 +15,10 @@ import {
   submissionEvents,
   submissionVersions,
 } from '@/features/submissions/queries';
+import { ConsentForm } from '@/features/submissions/WizardForms';
 import { RevisionUpload, WithdrawButton } from '@/features/submissions/WriterActions';
+
+const CONSENT_TEXT: Record<string, string> = { pending: 'Waiting', granted: 'Approved', revoked: 'Not approved' };
 
 export default async function SubmissionDetailPage({
   params,
@@ -49,6 +53,9 @@ export default async function SubmissionDetailPage({
   const sent = submission.status !== 'DRAFT';
   const consideration = sent ? considerationNote(submission, submission) : null;
   const collection = sent ? consideredForLabel(submission, submission) : null;
+  // Sent in, and waiting on the reference before it can go any further.
+  const waitingForGuardian =
+    CONSENT_WAITING_STATUSES.includes(submission.status) && consentOutstanding(submission);
   const canWithdraw = isOwner && canTransition(submission.status, 'WITHDRAWN', { roles: [], isOwner: true });
 
   return (
@@ -93,6 +100,31 @@ export default async function SubmissionDetailPage({
             </Link>
             .
           </Alert>
+        )}
+
+        {waitingForGuardian && (
+          <Panel
+            title={isOwner ? 'One thing left: your reference' : 'Waiting for the reference to approve'}
+            description={
+              isOwner
+                ? 'Your story is safely with us. Judges will read it once your parent or guardian approves it.'
+                : 'This entry cannot be judged until the writer’s parent or guardian approves it.'
+            }
+          >
+            {isOwner && (
+              <ConsentForm
+                submissionId={id}
+                consentStatus={submission.consent_status}
+                guardian={{
+                  name: submission.consent_guardian_name,
+                  email: submission.consent_guardian_email,
+                  phone: submission.consent_guardian_phone,
+                  relationship: submission.consent_relationship,
+                }}
+                sent
+              />
+            )}
+          </Panel>
         )}
 
         {submission.eligibility_note && (
@@ -245,7 +277,7 @@ export default async function SubmissionDetailPage({
               <h2 className="font-display text-base font-semibold text-forest-900">Entry record</h2>
               {submission.reference && (
                 <div className="mt-3 rounded-lg bg-forest-900 px-4 py-3">
-                  <p className="text-[11px] tracking-wider text-gold-400 uppercase">Reference</p>
+                  <p className="text-[11px] tracking-wider text-gold-400 uppercase">Reference number</p>
                   <div className="mt-1 flex items-center justify-between gap-2">
                     <code className="font-mono text-sm text-bone">{submission.reference}</code>
                     <CopyButton value={submission.reference} />
@@ -260,15 +292,22 @@ export default async function SubmissionDetailPage({
                     ['Submitted', submission.submitted_at ? formatDateTime(submission.submitted_at) : 'Not yet'],
                     ['Words', submission.word_count ? formatNumber(submission.word_count) : 'Not counted'],
                     ['Rules version', submission.rules_version],
-                    ...(submission.consent_status
+                    ...(submission.consent_status &&
+                    (needsGuardianConsent(submission) || submission.consent_status === 'granted')
                       ? ([
                           [
-                            'Guardian consent',
+                            'Your reference',
                             <Badge
                               key="c"
-                              tone={submission.consent_status === 'granted' ? 'good' : 'bad'}
+                              tone={
+                                submission.consent_status === 'granted'
+                                  ? 'good'
+                                  : submission.consent_status === 'pending'
+                                    ? 'neutral'
+                                    : 'bad'
+                              }
                             >
-                              {submission.consent_status}
+                              {CONSENT_TEXT[submission.consent_status] ?? submission.consent_status}
                             </Badge>,
                           ],
                         ] as [string, React.ReactNode][])

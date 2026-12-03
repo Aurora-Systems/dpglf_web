@@ -8,9 +8,16 @@ import { consideredForLabel, wordRange } from '@/lib/competition';
 import { formatBytes, formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { allowedTransitions } from '@/lib/workflow';
 import { consentForSubmission, reviewsForSubmission } from '@/features/admin/queries';
+import { abs } from '@/lib/email';
+import { RecordDecisionForm } from '@/features/consent/RecordDecisionForm';
 import { EligibilityNoteForm, ReopenSubmissionForm, UnlockReviewForm } from '@/features/admin/Forms';
 import { AdvanceForm, FeedbackForm } from '@/features/mentorship/Forms';
-import { MINOR_BANDS } from '@/features/submissions/rules';
+import {
+  CONSENT_GATED_STATUSES,
+  CONSENT_WAITING_STATUSES,
+  consentOutstanding,
+  needsGuardianConsent,
+} from '@/lib/consent';
 import {
   feedbackForSubmission,
   submissionDetail,
@@ -43,10 +50,14 @@ export default async function AdminSubmissionPage({ params }: { params: Promise<
     submission.consent_id ? consentForSubmission(id) : Promise.resolve(null),
   ]);
 
+  const waitingForGuardian = consentOutstanding(submission);
   const transitions = allowedTransitions(submission.status, {
     roles: user.roles,
     isOwner: false,
-  }).map((t) => ({ to: t.to, label: t.label }));
+  })
+    // Moves the server would refuse until the reference approves are not offered.
+    .filter((t) => !(waitingForGuardian && CONSENT_GATED_STATUSES.includes(t.to)))
+    .map((t) => ({ to: t.to, label: t.label }));
 
   const declarations = submission.declarations as Record<string, unknown>;
   const collection = submission.status !== 'DRAFT' ? consideredForLabel(submission, submission) : null;
@@ -69,7 +80,7 @@ export default async function AdminSubmissionPage({ params }: { params: Promise<
         eyebrow="Programmes"
         back={{ href: '/dashboard/admin/submissions', label: 'All submissions' }}
         title={submission.title || 'Untitled entry'}
-        lead={`${submission.competition_name} · ${submission.reference ?? 'No reference yet'}`}
+        lead={`${submission.competition_name} · ${submission.reference ?? 'No reference number yet'}`}
       />
 
       {/*
@@ -90,7 +101,7 @@ export default async function AdminSubmissionPage({ params }: { params: Promise<
                 {latest.actor_name && `, by ${latest.actor_name}`}.
               </p>
             )}
-            {reopenedUntil && (
+            {reopenedUntil && submission.status !== 'WITHDRAWN' && (
               <div className="mt-3">
                 <Alert tone={stillReopened ? 'warning' : 'info'}>
                   {stillReopened
@@ -100,10 +111,30 @@ export default async function AdminSubmissionPage({ params }: { params: Promise<
               </div>
             )}
 
+            {waitingForGuardian && CONSENT_WAITING_STATUSES.includes(submission.status) && (
+              <div className="mt-3">
+                <Alert tone="warning" title="Waiting for the reference to approve">
+                  You can check this entry now, but it cannot go any further and no judge or mentor
+                  can read it until a parent or guardian approves.{' '}
+                  {submission.consent_status
+                    ? 'Call or email them, then record the answer under “Reference approval” on this page.'
+                    : 'The writer has not given a reference yet.'}
+                </Alert>
+              </div>
+            )}
+            {waitingForGuardian && submission.status === 'PUBLISHED' && (
+              <div className="mt-3">
+                <Alert tone="warning" title="Published without approval">
+                  The writer is under 18 and no parent or guardian’s approval is in force. The story is kept off
+                  Emoworld. Decide whether its archive page should come down.
+                </Alert>
+              </div>
+            )}
+
             <div className="mt-4 border-t border-line pt-4">
               <h3 className="text-sm font-semibold text-forest-900">Move this entry</h3>
               <div className="mt-3">
-                <AdvanceForm submissionId={id} options={transitions} />
+                <AdvanceForm submissionId={id} options={transitions} choose={waitingForGuardian} />
               </div>
             </div>
 
@@ -133,7 +164,13 @@ export default async function AdminSubmissionPage({ params }: { params: Promise<
                 not theirs.
               </p>
               <div className="mt-3">
-                <ReopenSubmissionForm submissionId={id} />
+                {submission.status === 'WITHDRAWN' ? (
+                  <p className="text-[13px] text-forest-800">
+                    This entry is withdrawn. Restore it to draft first.
+                  </p>
+                ) : (
+                  <ReopenSubmissionForm submissionId={id} />
+                )}
               </div>
             </div>
           </Panel>
@@ -405,33 +442,80 @@ export default async function AdminSubmissionPage({ params }: { params: Promise<
             />
           </Panel>
 
-          <Panel title="Guardian consent">
+          <Panel title="Reference approval">
             {consent ? (
               <>
-                <Badge tone={consent.status === 'granted' ? 'good' : 'bad'}>
-                  {CONSENT_LABELS[consent.status] ?? consent.status}
-                </Badge>
+                {consent.status !== 'granted' && !needsGuardianConsent(submission) ? (
+                  <Badge tone="neutral">Not needed</Badge>
+                ) : (
+                  <Badge tone={consent.status === 'granted' ? 'good' : 'bad'}>
+                    {CONSENT_LABELS[consent.status] ?? consent.status}
+                  </Badge>
+                )}
                 <div className="mt-3">
                   <Facts
                     rows={[
-                      ['Guardian', `${consent.guardian_name} (${consent.relationship})`],
+                      ['Name', `${consent.guardian_name} (${consent.relationship})`],
+                      [
+                        'Phone',
+                        consent.guardian_phone ? (
+                          <a
+                            key="p"
+                            href={`tel:${consent.guardian_phone.replace(/[^\d+]/g, '')}`}
+                            className="text-gold-700 hover:underline"
+                          >
+                            {consent.guardian_phone}
+                          </a>
+                        ) : (
+                          'Not given'
+                        ),
+                      ],
                       [
                         'Email',
-                        <a
-                          key="g"
-                          href={`mailto:${consent.guardian_email}`}
-                          className="text-gold-700 hover:underline"
-                        >
-                          {consent.guardian_email}
-                        </a>,
+                        consent.guardian_email ? (
+                          <a
+                            key="g"
+                            href={`mailto:${consent.guardian_email}`}
+                            className="text-gold-700 hover:underline"
+                          >
+                            {consent.guardian_email}
+                          </a>
+                        ) : (
+                          'Not given'
+                        ),
                       ],
-                      ['How given', CONSENT_METHODS[consent.method] ?? consent.method],
+                      ...(consent.status === 'granted'
+                        ? [['How given', CONSENT_METHODS[consent.method] ?? consent.method] as [string, string]]
+                        : []),
                       ['Asked', formatDate(consent.requested_at)],
-                      ...(consent.granted_at ? [['Granted', formatDate(consent.granted_at)] as [string, string]] : []),
-                      ...(consent.revoked_at ? [['Withdrawn', formatDate(consent.revoked_at)] as [string, string]] : []),
+                      ['Consent wording', consent.consent_version],
+                      ...(consent.granted_at ? [['Approved', formatDate(consent.granted_at)] as [string, string]] : []),
+                      ...(consent.revoked_at ? [['Said no', formatDate(consent.revoked_at)] as [string, string]] : []),
+                      ...(consent.decision_note
+                        ? [['Staff note', consent.decision_note] as [string, string]]
+                        : []),
+                      ...(consent.recorded_by_name
+                        ? [['Recorded by', consent.recorded_by_name] as [string, string]]
+                        : []),
                     ]}
                   />
                 </div>
+                {needsGuardianConsent(submission) && submission.writer_id !== user.userId && (
+                  <div className="mt-4 border-t border-line pt-4">
+                    <h3 className="mb-3 text-sm font-semibold text-forest-900">Record their answer</h3>
+                    <RecordDecisionForm
+                      submissionId={id}
+                      consentId={consent.id}
+                      status={consent.status}
+                      entryStatus={submission.status}
+                      contact={{
+                        name: consent.guardian_name,
+                        email: consent.guardian_email ?? '',
+                        phone: consent.guardian_phone ?? '',
+                      }}
+                    />
+                  </div>
+                )}
                 {consent.evidence_file_id && (
                   <ButtonAnchor
                     href={`/api/files/${consent.evidence_file_id}`}
@@ -449,8 +533,21 @@ export default async function AdminSubmissionPage({ params }: { params: Promise<
                 {CONSENT_LABELS[submission.consent_status] ?? submission.consent_status}
                 {submission.consent_guardian_email && ` · ${submission.consent_guardian_email}`}
               </p>
-            ) : submission.requires_guardian_consent && submission.age_band && MINOR_BANDS.has(submission.age_band) ? (
-              <Alert tone="warning">No consent is linked, although the writer is under 18.</Alert>
+            ) : needsGuardianConsent(submission) ? (
+              <Alert tone="warning">
+                The writer is under 18 and has not given a reference.{' '}
+                {submission.status === 'DRAFT' || CONSENT_WAITING_STATUSES.includes(submission.status) ? (
+                  'Ask them to add one from their entry page.'
+                ) : submission.status === 'WITHDRAWN' ? (
+                  'They cannot add one while the entry is withdrawn. If they want it considered, restore it to draft, then ask them to add one.'
+                ) : (
+                  <>
+                    They cannot add one at this stage. If you need one, reopen the entry for editing,
+                    then send them this link:{' '}
+                    <span className="wrap-anywhere">{abs(`/dashboard/submissions/${id}/edit`)}</span>
+                  </>
+                )}
+              </Alert>
             ) : (
               <p className="text-sm text-muted">Not needed for this entry.</p>
             )}

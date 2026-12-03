@@ -75,7 +75,7 @@ export default async function MySubmissionsPage() {
                 <tr>
                   <Th>Story</Th>
                   <Th className="max-sm:hidden">Programme</Th>
-                  <Th className="max-sm:hidden">Reference</Th>
+                  <Th className="max-sm:hidden">Reference number</Th>
                   <Th className="max-sm:hidden">Status</Th>
                   <Th className="max-sm:hidden">Updated</Th>
                 </tr>
@@ -109,7 +109,7 @@ export default async function MySubmissionsPage() {
                       {collectionOf(s) && <p className="text-xs">For {collectionOf(s)}</p>}
                     </Td>
                     <Td className="font-mono text-xs text-muted max-sm:hidden">
-                      {s.reference ?? (s.status === 'DRAFT' ? 'Pending' : 'None')}
+                      {s.reference ?? (s.status === 'DRAFT' ? 'None yet' : 'None')}
                     </Td>
                     <Td className="max-sm:hidden">
                       <StatusBadge status={s.status} />

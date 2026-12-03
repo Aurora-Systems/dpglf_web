@@ -5,7 +5,8 @@ import { revalidatePath } from 'next/cache';
 import { audit } from '@/lib/audit';
 import { getSessionUser, type SessionUser } from '@/lib/auth';
 import { SITE } from '@/lib/brand';
-import { randomToken, referenceCode, sha256Hex } from '@/lib/crypto';
+import { referenceCode } from '@/lib/crypto';
+import { CONSENT_WAITING_STATUSES, consentOutstanding, needsGuardianConsent } from '@/lib/consent';
 import { query, queryOne, tx } from '@/lib/db';
 import {
   CONSIDERED_FOR_SQL,
@@ -25,6 +26,7 @@ import { declarationsSchema, guardianConsentSchema, submissionMetaSchema } from 
 import { bool, fail, invalid, ok, str, strList, type ActionState } from '@/lib/actions';
 import { submissionDetail, type SubmissionDetail } from './queries';
 import { submissionBlockers, withinAgeLimits } from './rules';
+import { dropUnsentRequests, emailConsentRequest } from '@/features/consent/request';
 import { applyTransition } from '@/features/workflow/transition';
 import { canTransition } from '@/lib/workflow';
 
@@ -301,74 +303,144 @@ export async function uploadManuscriptAction(_prev: ActionState, form: FormData)
   );
 }
 
-// ---- step 4: guardian consent -------------------------------------------------------
+// ---- step 4: a young writer's reference -------------------------------------------------------
 
 export async function requestConsentAction(_prev: ActionState, form: FormData): Promise<ActionState> {
-  const loaded = await loadEditable(str(form, 'submissionId'));
-  if (!loaded.ok) return loaded.error;
-  const { user, submission } = loaded;
+  const user = await getSessionUser();
+  if (!user) return fail('Please sign in again.');
+  const submissionId = str(form, 'submissionId');
+  const access = await submissionAccess(user, submissionId);
+  const submission = access.view ? await submissionDetail(submissionId) : null;
+  if (!submission || submission.writer_id !== user.userId) return fail('That submission could not be found.');
 
-  // Each request emails an address the writer typed in, so it is capped like
-  // any other outbound form.
-  const limit = await rateLimit('consent', user.userId);
-  if (!limit.ok) return fail('Too many consent requests. Please wait a while before sending another.');
+  // Asked for while drafting, or after sending the entry in: the writer may need
+  // to send the link again, or name someone else.
+  if (!access.edit && !CONSENT_WAITING_STATUSES.includes(submission.status)) {
+    return fail('Your reference can no longer be changed for this entry. Please contact the Foundation.');
+  }
+  if (!needsGuardianConsent(submission)) return fail('This entry does not need a reference.');
 
-  const parsed = guardianConsentSchema.safeParse({
+  // Handed back when the form is refused, so it keeps what was typed rather
+  // than returning to the person named before.
+  const typed = {
     guardianName: str(form, 'guardianName'),
     guardianEmail: str(form, 'guardianEmail'),
     guardianPhone: str(form, 'guardianPhone'),
     relationship: str(form, 'relationship'),
-  });
-  if (!parsed.success) return invalid(parsed.error);
+  };
+  // Saving emails the address the writer typed in, so it is capped like any
+  // other outbound form.
+  const limit = await rateLimit('consent', user.userId);
+  if (!limit.ok) {
+    return fail('You have changed this too many times. Please wait an hour and try again.', undefined, { typed });
+  }
+
+  const parsed = guardianConsentSchema.safeParse(typed);
+  if (!parsed.success) return { ...invalid(parsed.error), data: { typed } };
   const d = parsed.data;
 
-  const token = randomToken(24);
-  const consent = await queryOne<{ id: string }>(
-    `INSERT INTO guardian_consents
-       (user_id, guardian_name, guardian_email, guardian_phone, relationship, consent_version, token_hash)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     RETURNING id`,
-    [
-      user.userId,
-      d.guardianName,
-      d.guardianEmail,
-      d.guardianPhone ?? '',
-      d.relationship,
-      submission.rules_version,
-      await sha256Hex(token),
-    ],
-  );
-  if (!consent) return fail('The consent request could not be created. Please try again.');
+  const outcome = await tx(async (q) => {
+    // The entry is locked first, as the guardian's own answer locks it, and the
+    // consent read after that: an answer landing now is either seen here or
+    // waits for this. (Read in one statement, it could be the older answer.)
+    const [entry] = await q<{ status: string; consent_id: string | null }>(
+      `SELECT status, consent_id FROM submissions WHERE id = $1 FOR UPDATE`,
+      [submission.id],
+    );
+    if (!entry || entry.status !== submission.status) return 'moved';
+    const [current] = entry.consent_id
+      ? await q<{ id: string; status: string; method: string; guardian_email: string | null; guardian_phone: string | null }>(
+          `SELECT id, status, method, guardian_email, guardian_phone FROM guardian_consents WHERE id = $1`,
+          [entry.consent_id],
+        )
+      : [];
+    if (current?.status === 'granted') return 'granted';
+    // They told the Foundation no. Asking the same address for a fresh link would
+    // get round that, so only staff can record a change of mind (consent/decide).
+    if (
+      current?.status === 'revoked' &&
+      current.method !== 'guardian_email' &&
+      ((d.guardianEmail !== '' && current.guardian_email?.toLowerCase() === d.guardianEmail) ||
+        (digits(d.guardianPhone) !== '' && digits(current.guardian_phone) === digits(d.guardianPhone)))
+    ) {
+      return 'said_no';
+    }
+    await dropUnsentRequests(q, submission.id);
 
-  await query(`UPDATE submissions SET consent_id = $2, updated_at = now() WHERE id = $1`, [
-    submission.id,
-    consent.id,
-  ]);
+    // The same person again: the same request, so every link they hold works.
+    // Known by their email or, where no email was ever given (so no link is out),
+    // by their phone number.
+    const samePerson = current?.guardian_email
+      ? current.guardian_email.toLowerCase() === d.guardianEmail
+      : digits(current?.guardian_phone) !== '' && digits(current?.guardian_phone) === digits(d.guardianPhone);
+    if (current?.status === 'pending' && samePerson) {
+      await q(
+        `UPDATE guardian_consents
+            SET guardian_name = $2, guardian_email = $3, guardian_phone = $4,
+                relationship = $5, consent_version = $6, requested_at = now()
+          WHERE id = $1 AND status = 'pending'`,
+        [current.id, d.guardianName, d.guardianEmail || null, d.guardianPhone || null, d.relationship, submission.rules_version],
+      );
+      return { consentId: current.id, again: current.guardian_email !== null };
+    }
 
-  const t = templates.guardianConsent({
-    guardian: d.guardianName,
-    writer: user.name || 'A young writer',
-    competition: submission.competition_name,
-    link: abs(`/consent/${token}`),
+    // Someone else, or a first request. The earlier request is no longer
+    // attached to the entry, so its link stops counting (see consent/actions).
+    const [created] = await q<{ id: string }>(
+      `INSERT INTO guardian_consents
+         (user_id, guardian_name, guardian_email, guardian_phone, relationship, consent_version)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id`,
+      [
+        user.userId,
+        d.guardianName,
+        d.guardianEmail || null,
+        d.guardianPhone || null,
+        d.relationship,
+        submission.rules_version,
+      ],
+    );
+    await q(`UPDATE submissions SET consent_id = $2, updated_at = now() WHERE id = $1`, [submission.id, created.id]);
+    return { consentId: created.id, again: false };
   });
-  await notify({
-    toEmail: d.guardianEmail,
-    type: 'guardian_consent_request',
-    subject: t.subject,
-    html: t.html,
-    dedupeKey: `consent:${consent.id}`,
-  });
+  if (outcome === 'granted') return fail('Your reference has already approved this entry.');
+  if (outcome === 'said_no') {
+    return fail('This person told us they do not approve. Choose someone else, or contact the Foundation.', undefined, {
+      typed,
+    });
+  }
+  if (outcome === 'moved') return fail('This entry changed while you were working. Reload the page and try again.');
+  const { consentId, again } = outcome;
+
+  const sent = d.guardianEmail
+    ? await emailConsentRequest({
+        consentId,
+        guardianName: d.guardianName,
+        guardianEmail: d.guardianEmail,
+        writer: user.name,
+        competition: submission.competition_name,
+        dedupeKey: `consent:${consentId}:${Date.now()}`,
+      })
+    : false;
 
   await audit({
     actorId: user.userId,
     action: 'consent.requested',
     entityType: 'guardian_consent',
-    entityId: consent.id,
+    entityId: consentId,
     metadata: { submissionId: submission.id },
   });
 
   revalidatePath(`/dashboard/submissions/${submission.id}/edit`);
-  return ok(`Consent request sent to ${d.guardianEmail}.`);
+  revalidatePath(`/dashboard/submissions/${submission.id}`);
+  if (!d.guardianEmail) return ok(`Saved. We will call ${d.guardianPhone}.`);
+  if (!sent) return ok(`Saved. The email to ${d.guardianEmail} has not gone out yet, and we will keep trying.`);
+  return ok(again ? `Saved, and sent again to ${d.guardianEmail}.` : `Saved. We have emailed ${d.guardianEmail}.`);
+}
+
+/** A phone number reduced to its digits, to tell whether two are the same. */
+function digits(phone: string | null | undefined): string {
+  return (phone ?? '').replace(/\D/g, '');
 }
 
 // ---- step 5: declarations and submit ---------------------------------------------------
@@ -437,6 +509,7 @@ export async function submitAction(_prev: ActionState, form: FormData): Promise<
       collection_name: string | null;
       collection_deadline: string | null;
       max_entries: number;
+      consent_id: string | null;
     }>(
       `UPDATE submissions s
           SET status = 'SUBMITTED',
@@ -450,7 +523,7 @@ export async function submitAction(_prev: ActionState, form: FormData): Promise<
         WHERE s.id = $1 AND s.status = 'DRAFT' AND c.id = s.competition_id
         RETURNING s.id, s.submitted_at, s.considered_for,
                   NULLIF(btrim(c.collection_name), '') AS collection_name, c.collection_deadline,
-                  c.max_entries`,
+                  c.max_entries, s.consent_id`,
       [
         submission.id,
         reference,
@@ -481,6 +554,22 @@ export async function submitAction(_prev: ActionState, form: FormData): Promise<
       if (count.n > row.max_entries) throw new EntryLimitError(row.considered_for, row.max_entries);
     }
 
+    // Read now the entry is locked, so a guardian answering at this moment is
+    // either seen here or sees the entry as submitted, and not neither.
+    const [consent] = row.consent_id
+      ? await q<{
+          status: string;
+          guardian_name: string;
+          relationship: string;
+          guardian_email: string | null;
+          guardian_phone: string | null;
+        }>(
+          `SELECT status, guardian_name, relationship, guardian_email, guardian_phone
+             FROM guardian_consents WHERE id = $1`,
+          [row.consent_id],
+        )
+      : [];
+
     await q(
       `INSERT INTO submission_events (submission_id, from_status, to_status, actor_id, note)
        VALUES ($1, 'DRAFT', 'SUBMITTED', $2, 'Submitted by the writer')`,
@@ -488,6 +577,15 @@ export async function submitAction(_prev: ActionState, form: FormData): Promise<
     );
     return {
       reference,
+      waitingForGuardian: consentOutstanding({ ...submission, consent_status: consent?.status ?? null }),
+      guardian: consent
+        ? {
+            name: consent.guardian_name,
+            relationship: consent.relationship,
+            email: consent.guardian_email,
+            phone: consent.guardian_phone,
+          }
+        : null,
       submittedAt: row.submitted_at,
       consideredFor: row.considered_for,
       collection: { collection_name: row.collection_name, collection_deadline: row.collection_deadline },
@@ -506,7 +604,7 @@ export async function submitAction(_prev: ActionState, form: FormData): Promise<
       );
     }
     if (result.error.message === 'this entry has already been submitted') {
-      return fail('This entry has already been submitted.');
+      return fail('This entry has already been submitted, or has been withdrawn.');
     }
     console.error(`[submission:submit] ${result.error.message}`);
     return fail('The submission could not be completed. Please try again.');
@@ -522,6 +620,7 @@ export async function submitAction(_prev: ActionState, form: FormData): Promise<
     competition: submission.competition_name,
     submittedAt: formatDateTime(result.submittedAt),
     consideration,
+    waitingFor: result.waitingForGuardian ? result.guardian : null,
     link: abs(`/dashboard/submissions/${submission.id}`),
   });
   await notify({
@@ -530,16 +629,17 @@ export async function submitAction(_prev: ActionState, form: FormData): Promise<
     type: 'submission_receipt',
     subject: receipt.subject,
     html: receipt.html,
-    dedupeKey: `submission_receipt:${submission.id}`,
+    dedupeKey: `submission_receipt:${submission.id}:${result.reference}`,
   });
-  // The guardian gets a copy of the receipt for a minor's entry.
-  if (submission.consent_guardian_email) {
+  // The reference gets a copy of the receipt for a minor's entry, once they have
+  // agreed to it. One who agrees later gets it then (see consent/decide).
+  if (result.guardian?.email && !result.waitingForGuardian) {
     await notify({
-      toEmail: submission.consent_guardian_email,
+      toEmail: result.guardian.email,
       type: 'submission_receipt_guardian',
       subject: receipt.subject,
       html: receipt.html,
-      dedupeKey: `submission_receipt_guardian:${submission.id}`,
+      dedupeKey: `submission_receipt_guardian:${submission.id}:${result.reference}`,
     });
   }
 
@@ -547,13 +647,24 @@ export async function submitAction(_prev: ActionState, form: FormData): Promise<
     title: `New submission: ${submission.title}`,
     body: '',
     lines: [
-      ['Reference', result.reference],
+      ['Reference number', result.reference],
       ['Programme', submission.competition_name],
       ...(consideredForLabel(sent, result.collection)
         ? ([['Considered for', consideredForLabel(sent, result.collection)!]] as [string, string][])
         : []),
       ['Writer', submission.writer_name],
       ['Words', submission.word_count ? String(submission.word_count) : 'not counted'],
+      // Their number and address stay on the entry page: this email only says what to do.
+      ...(result.waitingForGuardian && result.guardian
+        ? ([
+            [
+              'Reference to contact',
+              `${result.guardian.name} (${result.guardian.relationship}), ${
+                result.guardian.email ? 'emailed, no answer yet' : 'phone only, please call (check the entry page first)'
+              }`,
+            ],
+          ] as [string, string][])
+        : []),
     ],
     link: abs(`/dashboard/admin/submissions/${submission.id}`),
   });
@@ -562,7 +673,7 @@ export async function submitAction(_prev: ActionState, form: FormData): Promise<
     type: 'submission_admin_alert',
     subject: alert.subject,
     html: alert.html,
-    dedupeKey: `submission_admin:${submission.id}`,
+    dedupeKey: `submission_admin:${submission.id}:${result.reference}`,
   });
 
   await audit({

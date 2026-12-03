@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 const JOURNEY: { status: keyof typeof STATUS_LABELS; who: string; what: string }[] = [
   { status: 'DRAFT', who: 'You', what: 'Start an entry, add your story details and upload the manuscript.' },
   { status: 'SUBMITTED', who: 'You', what: 'Submit before the deadline and receive an immutable reference number.' },
-  { status: 'ELIGIBILITY_REVIEW', who: 'Programme admin', what: 'Your entry is checked against the rules: age, length, format, consent.' },
+  { status: 'ELIGIBILITY_REVIEW', who: 'Programme admin', what: 'Your entry is checked against the rules: age, length, format and, for under 18s, their reference.' },
   { status: 'ASSIGNED_FOR_JUDGING', who: 'Judges', what: 'Assigned readers score against a published rubric, without seeing who you are.' },
   { status: 'SHORTLISTED', who: 'Foundation', what: 'Results are finalised and every entrant is told the outcome.' },
   { status: 'MENTORSHIP', who: 'Your mentor', what: 'You revise with an established writer or editor; every draft is kept.' },
@@ -115,9 +115,10 @@ export default function HowItWorksPage() {
             ))}
           </ol>
           <p className="mt-6 max-w-3xl text-sm leading-relaxed text-muted">
-            Writers under eighteen also need a parent or guardian to give consent before an entry
-            can be judged. We ask for the minimum information needed to establish eligibility, and
-            consent can be withdrawn at any time.
+            Writers under eighteen can enter. They give a reference, a parent or guardian we can
+            call or email, who has to consent before the story can be judged. They can submit
+            without waiting for the answer. We ask for the minimum information needed to establish
+            eligibility, and consent can be withdrawn at any time.
           </p>
         </div>
       </section>

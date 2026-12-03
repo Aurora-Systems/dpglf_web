@@ -5,6 +5,7 @@ service is the clock. Every six hours (`17 */6 * * *`, UTC) it calls the platfor
 `/api/cron` endpoint, which:
 
 - sends 72-hour and 24-hour deadline reminders to unfinished drafts
+- reminds references who have not answered a consent email, after 2 and 7 days
 - retries email that failed to send (5-attempt ceiling; the admin console can force past it)
 - drains the Emoworld handoff queue (no-op while `EMOWORLD_SYNC_ENABLED` is off)
 - prunes old rate-limit counters and dead sign-in sessions

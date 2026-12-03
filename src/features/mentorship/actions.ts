@@ -7,6 +7,7 @@ import { query, queryOne, tx } from '@/lib/db';
 import { abs, templates } from '@/lib/email';
 import { notify } from '@/lib/notify';
 import { hasRole, isStaff } from '@/lib/access';
+import { consentOutstandingSql } from '@/lib/consent';
 import { submissionAccess } from '@/lib/permissions';
 import { feedbackSchema, milestoneSchema } from '@/lib/validation';
 import { fail, invalid, ok, str, type ActionState } from '@/lib/actions';
@@ -65,11 +66,14 @@ export async function assignMentorAction(_prev: ActionState, form: FormData): Pr
   const mentorshipId = await tx(async (q) => {
     // Read the status under a row lock, so a withdrawal (or consent decline)
     // landing now either happens first and stops the pairing, or waits for it.
-    const [current] = await q<{ status: string }>(
-      `SELECT status FROM submissions WHERE id = $1 FOR UPDATE`,
+    const [current] = await q<{ status: string; consent_outstanding: boolean }>(
+      `SELECT s.status, ${consentOutstandingSql('s.id')} AS consent_outstanding
+         FROM submissions s WHERE s.id = $1 FOR UPDATE OF s`,
       [submissionId],
     );
     if (!current || (current.status !== 'SHORTLISTED' && current.status !== 'MENTORSHIP')) return null;
+    // A mentor is shown the manuscript, so a guardian must have agreed first.
+    if (current.consent_outstanding) return null;
     // One live pairing per entry; MENTORSHIP is allowed only so an entry whose
     // pairing ended can have a new mentor.
     const [live] = await q(
@@ -103,7 +107,7 @@ export async function assignMentorAction(_prev: ActionState, form: FormData): Pr
   });
   if (!mentorshipId) {
     return fail(
-      'A mentor cannot be assigned: the entry is no longer shortlisted or in mentorship, or it already has an active mentor.',
+      'A mentor cannot be assigned: the entry is no longer shortlisted or in mentorship, it already has an active mentor, or it is waiting for the writer’s reference to approve.',
     );
   }
 

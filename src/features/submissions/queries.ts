@@ -74,6 +74,9 @@ export interface SubmissionDetail {
   consent_id: string | null;
   consent_status: string | null;
   consent_guardian_email: string | null;
+  consent_guardian_name: string | null;
+  consent_guardian_phone: string | null;
+  consent_relationship: string | null;
   anon_label: string | null;
   eligibility_note: string;
   submitted_at: string | null;
@@ -96,7 +99,9 @@ export async function submissionDetail(id: string): Promise<SubmissionDetail | n
               s.title, s.synopsis, s.language, s.genre, s.themes, s.cultural_context, s.word_count,
               s.status, s.file_id, f.original_name AS file_name, f.size_bytes AS file_size,
               s.declarations, s.consent_id, gc.status AS consent_status,
-              gc.guardian_email AS consent_guardian_email,
+              gc.guardian_email AS consent_guardian_email, gc.guardian_name AS consent_guardian_name,
+              gc.guardian_phone AS consent_guardian_phone,
+              gc.relationship AS consent_relationship,
               s.anon_label, s.eligibility_note, s.submitted_at, s.reopened_until,
               s.created_at, s.updated_at, p.age_band
          FROM submissions s

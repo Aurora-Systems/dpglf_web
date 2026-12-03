@@ -29,12 +29,14 @@ export function ageBandLabel(band: string | null | undefined): string | null {
 
 export const CONSENT_LABELS: Record<string, string> = {
   pending: 'Waiting',
-  granted: 'Granted',
-  revoked: 'Withdrawn',
+  granted: 'Approved',
+  revoked: 'Not approved',
 };
 
 export const CONSENT_METHODS: Record<string, string> = {
-  guardian_email: 'Confirmed by the guardian by email',
+  guardian_email: 'They used the link we emailed',
+  phone: 'By phone, recorded by staff',
+  staff_email: 'By email, recorded by staff',
   countersigned_form: 'Countersigned form',
   in_person: 'Given in person',
 };

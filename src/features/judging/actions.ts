@@ -8,6 +8,7 @@ import { abs, templates } from '@/lib/email';
 import { formatDate } from '@/lib/format';
 import { notify } from '@/lib/notify';
 import { hasRole, isStaff } from '@/lib/access';
+import { consentOutstandingSql } from '@/lib/consent';
 import { SITE } from '@/lib/brand';
 import { conflictSchema, reviewSchema } from '@/lib/validation';
 import { bool, fail, invalid, ok, str, type ActionState } from '@/lib/actions';
@@ -121,6 +122,7 @@ export async function saveReviewAction(_prev: ActionState, form: FormData): Prom
          JOIN competitions c ON c.id = s.competition_id
          LEFT JOIN reviews r ON r.assignment_id = ra.id
         WHERE ra.id = $1 AND ra.status NOT IN ('revoked', 'declined') AND s.status <> 'WITHDRAWN'
+          AND NOT ${consentOutstandingSql('s.id')}
         FOR UPDATE OF ra`,
       [assignmentId],
     );
@@ -200,7 +202,7 @@ export async function saveReviewAction(_prev: ActionState, form: FormData): Prom
       title: `Review completed: ${entry?.reference ?? assignment.submission_id.slice(0, 8)}`,
       body: '',
       lines: [
-        ['Entry', entry ? `${entry.reference ?? 'No reference'} · ${entry.title || 'Untitled'}` : assignment.submission_id],
+        ['Entry', entry ? `${entry.reference ?? 'No reference number'} · ${entry.title || 'Untitled'}` : assignment.submission_id],
         ['Programme', entry?.competition_name ?? 'Not specified'],
         ['Judge', user.name || user.email],
         ['Score', `${total.toFixed(1)} / ${max.toFixed(0)}`],
@@ -273,11 +275,17 @@ export async function assignJudgesAction(_prev: ActionState, form: FormData): Pr
     for (const submissionId of submissionIds) {
       // Under a row lock: an entry withdrawn since the admin loaded the list is
       // skipped, and a withdrawal cannot slip in between the check and insert.
-      const [current] = await q<{ status: string }>(
-        `SELECT status FROM submissions WHERE id = $1 FOR UPDATE`,
+      // So is one whose guardian has not consented: no judge sees it.
+      const [current] = await q<{ status: string; consent_outstanding: boolean }>(
+        `SELECT s.status, ${consentOutstandingSql('s.id')} AS consent_outstanding
+           FROM submissions s WHERE s.id = $1 FOR UPDATE OF s`,
         [submissionId],
       );
-      if (!current || (current.status !== 'ELIGIBLE' && current.status !== 'ASSIGNED_FOR_JUDGING')) {
+      if (
+        !current ||
+        current.consent_outstanding ||
+        (current.status !== 'ELIGIBLE' && current.status !== 'ASSIGNED_FOR_JUDGING')
+      ) {
         skipped++;
         continue;
       }
@@ -346,7 +354,7 @@ export async function assignJudgesAction(_prev: ActionState, form: FormData): Pr
 
   revalidatePath('/dashboard/admin/submissions');
   const note = skipped
-    ? ` ${skipped} entr${skipped === 1 ? 'y was' : 'ies were'} skipped because ${skipped === 1 ? 'it is' : 'they are'} no longer eligible (withdrawn, say).`
+    ? ` ${skipped} entr${skipped === 1 ? 'y was' : 'ies were'} skipped because ${skipped === 1 ? 'it is' : 'they are'} no longer eligible (withdrawn, say) or waiting for a reference to approve.`
     : '';
   return ok(`${created} assignment${created === 1 ? '' : 's'} created.${note}`);
 }
@@ -366,6 +374,7 @@ export async function unlockReviewAction(_prev: ActionState, form: FormData): Pr
          JOIN review_assignments ra ON ra.id = r.assignment_id
          JOIN submissions s ON s.id = ra.submission_id
         WHERE r.id = $1 AND ra.status NOT IN ('revoked', 'declined') AND s.status <> 'WITHDRAWN'
+          AND NOT ${consentOutstandingSql('s.id')}
         FOR UPDATE OF r, ra`,
       [reviewId],
     );

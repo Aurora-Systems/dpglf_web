@@ -97,8 +97,8 @@ export default async function NewSubmissionPage({
 
         <Alert tone="info" title="Before you start">
           Have your manuscript ready as a Word (.docx), PDF, RTF or plain text file. If you are under
-          eighteen you will also need a parent or guardian’s email address so we can request their
-          consent.
+          eighteen you will also need a reference: the phone number or email address of a parent or
+          guardian, so we can ask them to approve your story.
         </Alert>
       </div>
     </>

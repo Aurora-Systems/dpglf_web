@@ -28,13 +28,16 @@ describe('submissionBlockers', () => {
     expect(submissionBlockers({ ...ready, file_id: null })).toHaveLength(1);
   });
 
-  it('blocks a minor without granted consent, with the right message per state', () => {
+  it('blocks a minor who has not given a reference, or whose reference said no', () => {
     const noConsent = submissionBlockers({ ...ready, consent_status: null });
-    expect(noConsent[0]).toMatch(/parent or guardian/i);
-    const pending = submissionBlockers({ ...ready, consent_status: 'pending' });
-    expect(pending[0]).toMatch(/has not given consent/i);
+    expect(noConsent[0]).toMatch(/we can call or email/i);
     const revoked = submissionBlockers({ ...ready, consent_status: 'revoked' });
     expect(revoked).toHaveLength(1);
+    expect(revoked[0]).toMatch(/did not approve/i);
+  });
+
+  it('lets a minor send the entry in while their reference decides', () => {
+    expect(submissionBlockers({ ...ready, consent_status: 'pending' })).toEqual([]);
   });
 
   it('does not demand consent from adults or consent-free competitions', () => {

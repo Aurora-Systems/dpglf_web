@@ -143,14 +143,24 @@ does. Nobody is asked to consent to something undocumented.
 
 ---
 
-## Guardian consent
+## References and guardian consent
 
-Writers in an under-18 age band cannot submit until a named guardian has consented. The flow:
+An under-18 writer can send an entry in as soon as they have given a reference (a parent or guardian,
+with a phone number, an email address or both), without waiting for the answer (waiting lost
+entries). Nothing is judged, mentored, edited, published or sent to Emoworld until that person
+consents. The flow:
 
-1. The writer adds guardian details in the submission wizard.
-2. The guardian receives a tokenised link to `/consent/<token>` — no account needed.
-3. Granting or declining is recorded with the consent wording version, timestamp and IP.
-4. Declining (or later withdrawing) **withdraws the entry** — consent is the basis on which it is
+1. The writer adds their reference in the submission wizard, and can submit.
+2. With an email address, the reference receives a tokenised link to `/consent/<token>` — no account
+   needed. Asking again sends the same link, so every email works. Reminders go out after 2 and 7 days.
+   Otherwise staff call them and record the answer on the entry (`recordDecisionAction`).
+3. Until they agree the entry is held at the eligibility check. The rule is in `lib/consent.ts`
+   (`consentOutstanding` and its SQL twin); `applyTransition` enforces it on every move, and judge and
+   mentor access, story records and the Emoworld payload check it too.
+4. If staff correct a writer's age group to under 18, entries already past that point go back behind it.
+5. Either answer is recorded by `features/consent/decide.ts` with the consent wording version, the time,
+   how it was given, and the IP (link) or the staff member and their note (call).
+6. Declining (or later withdrawing) **withdraws the entry** — consent is the basis on which it is
    considered, so an entry cannot sit in the pipeline without it.
 
 ---
@@ -192,8 +202,9 @@ until then stories accumulate safely and the admin console shows the backlog. Ap
 ## Scheduled work
 
 `/api/cron` sends 72-hour and 24-hour deadline reminders to unfinished drafts (before a competition's
-closing time or, for one open all year, before its Perspectives collection deadline), retries unsent
-email, drains the Emoworld queue and prunes old rate-limit counters. Everything it does is idempotent.
+closing time or, for one open all year, before its Perspectives collection deadline), reminds references
+who have not answered their email (after 2 and 7 days), retries unsent email, drains the Emoworld
+queue and prunes old rate-limit counters. Everything it does is idempotent.
 
 Netlify gives the route no clock, so a separate **Deno Deploy** service in [`cron/`](cron/README.md)
 calls it every six hours with the shared `CRON_KEY`. That service holds no database credentials and

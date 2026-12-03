@@ -276,11 +276,11 @@ function attentionItems(a: AdminAttention): AttentionItem[] {
     {
       key: 'consents',
       count: a.consentsPending,
-      sentence: `${formatNumber(a.consentsPending)} ${one(a.consentsPending) ? 'entry is' : 'entries are'} waiting for a guardian's consent`,
-      hint: 'Consent is shown against each entry in the submissions list.',
-      href: '/dashboard/admin/submissions',
+      sentence: `${formatNumber(a.consentsPending)} ${one(a.consentsPending) ? 'entry is' : 'entries are'} waiting for a reference to approve`,
+      hint: 'Open each one to call or email the reference, then record the answer. It cannot go any further until they approve.',
+      href: '/dashboard/admin/submissions?waiting=1',
       compartment: 'Programmes',
-      clear: 'guardian consents',
+      clear: 'reference approvals',
     },
     {
       key: 'overdue',

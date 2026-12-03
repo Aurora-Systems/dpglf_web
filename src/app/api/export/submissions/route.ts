@@ -26,8 +26,9 @@ export async function GET(req: Request) {
   const status = url.searchParams.get('status') ?? undefined;
   const collection = url.searchParams.get('collection') ?? undefined;
   const q = url.searchParams.get('q') ?? undefined;
+  const waiting = url.searchParams.has('waiting');
 
-  const rows = await adminSubmissions({ competitionId, status, collection, q, limit: 5000 });
+  const rows = await adminSubmissions({ competitionId, status, collection, q, waiting, limit: 5000 });
 
   const header = [
     'reference',

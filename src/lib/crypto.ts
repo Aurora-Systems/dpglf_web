@@ -81,6 +81,15 @@ export async function sha256Hex(input: string): Promise<string> {
   return Buffer.from(digest).toString('hex');
 }
 
+/** A URL-safe token only the holder of `secret` can produce, the same every time for one message. */
+export async function hmacToken(secret: Uint8Array, message: string): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', secret as BufferSource, { name: 'HMAC', hash: 'SHA-256' }, false, [
+    'sign',
+  ]);
+  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+  return Buffer.from(mac).toString('base64url');
+}
+
 /** URL-safe random token, used for refresh tokens and email links. */
 export function randomToken(bytes = 32): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString('base64url');

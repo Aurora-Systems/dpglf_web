@@ -777,3 +777,13 @@ ALTER TABLE competitions ADD COLUMN IF NOT EXISTS collection_name text;
 ALTER TABLE competitions ADD COLUMN IF NOT EXISTS collection_deadline timestamptz;
 ALTER TABLE submissions  ADD COLUMN IF NOT EXISTS considered_for text;
 CREATE INDEX IF NOT EXISTS submissions_comp_considered_idx ON submissions (competition_id, considered_for);
+
+-- A young writer's reference can be reached by phone or by email, so an email
+-- address is no longer required, and staff can record an answer they were given
+-- by calling or writing: who recorded it and what was said.
+ALTER TABLE guardian_consents ALTER COLUMN guardian_email DROP NOT NULL;
+ALTER TABLE guardian_consents ADD COLUMN IF NOT EXISTS recorded_by uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE guardian_consents ADD COLUMN IF NOT EXISTS decision_note text NOT NULL DEFAULT '';
+ALTER TABLE guardian_consents DROP CONSTRAINT IF EXISTS guardian_consents_method_check;
+ALTER TABLE guardian_consents ADD CONSTRAINT guardian_consents_method_check
+  CHECK (method IN ('guardian_email', 'phone', 'staff_email', 'in_person', 'countersigned_form'));

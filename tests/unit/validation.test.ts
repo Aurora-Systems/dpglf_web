@@ -3,10 +3,39 @@ import {
   competitionSchema,
   contactSchema,
   fieldErrors,
+  guardianConsentSchema,
   signupSchema,
   submissionMetaSchema,
   toList,
 } from '@/lib/validation';
+
+describe('guardianConsentSchema', () => {
+  const base = { guardianName: 'Tendai Moyo', guardianEmail: '', guardianPhone: '', relationship: 'Aunt' };
+
+  it('takes a phone number, an email address, or both', () => {
+    expect(guardianConsentSchema.safeParse({ ...base, guardianPhone: '+263 77 123 4567' }).success).toBe(true);
+    expect(guardianConsentSchema.safeParse({ ...base, guardianEmail: 'T@Example.org ' }).data?.guardianEmail).toBe('t@example.org');
+    expect(
+      guardianConsentSchema.safeParse({ ...base, guardianPhone: '(077) 123-4567', guardianEmail: 't@example.org' }).success,
+    ).toBe(true);
+  });
+
+  it('refuses neither, and says where', () => {
+    const r = guardianConsentSchema.safeParse(base);
+    expect(r.success).toBe(false);
+    if (!r.success) expect(fieldErrors(r.error).guardianPhone).toMatch(/phone number or an email/i);
+  });
+
+  it('refuses a number that could not be dialled and an address that could not be emailed', () => {
+    for (const guardianPhone of ['12345', 'call my mum', '+263 77 123 4567 ext 9', '1234567890123456', '-------']) {
+      expect(guardianConsentSchema.safeParse({ ...base, guardianPhone }).success).toBe(false);
+    }
+    // A good phone number does not excuse a mistyped email.
+    expect(
+      guardianConsentSchema.safeParse({ ...base, guardianPhone: '+263771234567', guardianEmail: 'mum@gmail' }).success,
+    ).toBe(false);
+  });
+});
 
 describe('signupSchema', () => {
   const valid = {

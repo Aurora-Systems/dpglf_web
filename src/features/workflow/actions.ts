@@ -7,6 +7,7 @@ import { queryOne, tx } from '@/lib/db';
 import { abs, templates } from '@/lib/email';
 import { notify } from '@/lib/notify';
 import { hasRole, isStaff } from '@/lib/access';
+import { CONSENT_GATED_STATUSES, CONSENT_GATE_MESSAGE, consentOutstandingSql } from '@/lib/consent';
 import {
   NOTIFIABLE_STATUSES,
   STATUS_LABELS,
@@ -44,9 +45,11 @@ export async function advanceSubmissionAction(_prev: ActionState, form: FormData
     reference: string | null;
     guardian_email: string | null;
     story_id: string | null;
+    consent_outstanding: boolean;
   }>(
     `SELECT s.id, s.status, s.writer_id, u.name AS writer_name, u.email AS writer_email,
-            s.title, s.reference, gc.guardian_email, st.id AS story_id
+            s.title, s.reference, gc.guardian_email, st.id AS story_id,
+            ${consentOutstandingSql('s.id')} AS consent_outstanding
        FROM submissions s
        JOIN users u ON u.id = s.writer_id
        LEFT JOIN guardian_consents gc ON gc.id = s.consent_id AND gc.status = 'granted'
@@ -74,6 +77,8 @@ export async function advanceSubmissionAction(_prev: ActionState, form: FormData
       `You cannot move this entry from ${STATUS_LABELS[submission.status]} to ${STATUS_LABELS[to] ?? to}.`,
     );
   }
+  // applyTransition enforces this; checked here too so staff are told why.
+  if (submission.consent_outstanding && CONSENT_GATED_STATUSES.includes(to)) return fail(CONSENT_GATE_MESSAGE);
 
   const moved = await tx(async (q) => {
     const applied = await applyTransition(q, {
@@ -192,11 +197,11 @@ export async function reopenSubmissionAction(_prev: ActionState, form: FormData)
   const row = await queryOne<{ id: string }>(
     `UPDATE submissions
         SET reopened_until = now() + ($2::text || ' days')::interval, updated_at = now()
-      WHERE id = $1
+      WHERE id = $1 AND status <> 'WITHDRAWN'
       RETURNING id`,
     [submissionId, String(days)],
   );
-  if (!row) return fail('That submission could not be found.');
+  if (!row) return fail('That submission could not be found, or is withdrawn. Restore it to draft first.');
 
   await audit({
     actorId: user.userId,
